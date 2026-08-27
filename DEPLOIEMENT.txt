@@ -1,0 +1,128 @@
+====================================================
+  GUIDE DE DÉPLOIEMENT — Presence App
+====================================================
+
+⚠️  Avant de commencer : exporter la base de données
+     depuis le XPS si nécessaire, pour ne pas perdre les données.
+
+
+----------------------------------------------------
+ÉTAPE 1 — Sur le Mac : créer l'archive zip
+----------------------------------------------------
+Se placer dans le dossier contenant la dernière version :
+  cd ~/Documents/Code/Presence/Derniere_Version
+
+Zipper en excluant node_modules, .vite, dist et la base de données locale (.db) :
+  rm -f presence.zip
+  zip -r presence.zip presence-app -x "*/node_modules/*" "*/.vite/*" "*/dist/*" "*.db" "*.db-wal" "*.db-shm" "*.sqlite" "*/backups/*"
+
+
+----------------------------------------------------
+ÉTAPE 2 — Transférer l'archive vers le XPS
+----------------------------------------------------
+Copier le zip via SCP (depuis le Mac) :
+  scp presence.zip kaelig@192.168.1.35:/srv/presence/
+
+
+----------------------------------------------------
+ÉTAPE 3 — Se connecter au XPS en SSH
+----------------------------------------------------
+  ssh kaelig@192.168.1.35
+
+Se placer dans le bon dossier :
+  cd /srv/presence
+
+
+----------------------------------------------------
+ÉTAPE 4 — Préparer la nouvelle version (Zero Downtime)
+----------------------------------------------------
+On dézippe l'archive dans un dossier temporaire appelé "maj" 
+sans toucher au site en ligne qui continue de tourner :
+
+  unzip presence.zip -d maj
+
+
+----------------------------------------------------
+ÉTAPE 5 — Installer et compiler la nouvelle version
+----------------------------------------------------
+On installe les dépendances et on build le frontend 
+pendant que le site est toujours en ligne :
+
+  cd /srv/presence/maj/presence-app/server && npm install
+  cd /srv/presence/maj/presence-app/webapp && npm install && npm run build
+  cd /srv/presence
+
+
+----------------------------------------------------
+ÉTAPE 6 — Le "Swap" (Coupure de 2 secondes)
+----------------------------------------------------
+C'est le seul moment où le site s'arrête. On coupe le serveur, 
+on déplace la base de données, les sauvegardes et la configuration vers le nouveau code, 
+on remplace les dossiers, et on redémarre instantanément.
+
+  pm2 stop presence-app
+  mv server/*.db* server/*.sqlite* maj/presence-app/server/ 2>/dev/null || true
+  mv server/backups maj/presence-app/server/ 2>/dev/null || true
+  mv server/bug_reports maj/presence-app/server/ 2>/dev/null || true
+  mv server/.env maj/presence-app/server/ 2>/dev/null || true
+  rm -rf server webapp
+  mv maj/presence-app/server .
+  mv maj/presence-app/webapp .
+  rm -rf maj
+  pm2 start presence-app
+
+
+----------------------------------------------------
+ÉTAPE 7 — Vérifier les logs
+----------------------------------------------------
+  pm2 logs presence-app --lines 20
+
+  → Si tout va bien on doit voir :
+      "Server running on port 3001"
+      sans erreur rouge en dessous.
+
+
+====================================================
+  En cas d'erreur "Cannot find package 'express'"
+    → refaire l'étape 7 (npm install dans server/)
+
+  En cas d'erreur "dist/index.html not found"
+    → refaire l'étape 8 COMPLÈTE avec npm install :
+      cd /srv/presence/webapp && npm install && npm run build
+
+  En cas d'erreur "tsc: not found"
+    → même chose : il manque npm install avant le build
+====================================================
+
+
+====================================================
+  CONFIGURATION NGINX — Importation SQL (fichiers volumineux)
+====================================================
+
+La base de données peut dépasser 25 MB. Par défaut Nginx
+limite les uploads à 1 MB → erreur "413 Request Entity Too Large".
+
+Il faut augmenter cette limite dans la config Nginx du XPS :
+
+1. Ouvrir le fichier de config Nginx :
+   sudo nano /etc/nginx/sites-available/presence
+   (ou /etc/nginx/nginx.conf selon la configuration)
+
+2. Ajouter dans le bloc "location /" ou "server" :
+   client_max_body_size 100M;
+
+   Exemple :
+   server {
+       listen 80;
+       server_name presence.baranton.com;
+       client_max_body_size 100M;   ← ajouter cette ligne
+
+       location / {
+           proxy_pass http://localhost:3001;
+           ...
+       }
+   }
+
+3. Recharger Nginx :
+   sudo nginx -t && sudo systemctl reload nginx
+====================================================

@@ -1,0 +1,1028 @@
+--- /Users/kaelig/Documents/Code/Presence/Archives/1/webapp/src/components/EventDetailModal.tsx	2026-07-16 12:27:25
++++ /Users/kaelig/Documents/Code/Presence/Derniere_Version/presence-app/webapp/src/components/EventDetailModal.tsx	2026-08-16 12:51:53
+@@ -17,8 +17,11 @@
+ 
+ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClose, onEdit }) => {
+   const { data, updateEvent, deleteEvent, updateRsvp } = useData();
+-  const { user } = useAuth();
++  const { user, token } = useAuth();
++  const API_URL = import.meta.env.DEV ? 'http://localhost:3001/api' : '/api';
+ 
++  const showNoteLabel = user?.playerId === '003' || user?.playerId === '022';
++
+   useEffect(() => {
+     const originalOverflow = document.body.style.overflow;
+     document.body.style.overflow = 'hidden';
+@@ -56,7 +59,7 @@
+   const [joueursPresents, setJoueursPresents] = useState<string[]>(event.joueursPresents || []);
+   const [joueursAbsents, setJoueursAbsents] = useState<string[]>(event.joueursAbsents || []);
+   const [joueursNonJoueurs, setJoueursNonJoueurs] = useState<string[]>(event.joueursNonJoueurs || []);
+-  const [guestPlayers, setGuestPlayers] = useState<{ id: string; name: string; level: string }[]>(event.guestPlayers || []);
++  const [guestPlayers, setGuestPlayers] = useState<{ id: string; name: string; level: string; note?: number }[]>(event.guestPlayers || []);
+   const [isCanceledState, setIsCanceledState] = useState<number>(event.is_canceled || 0);
+ 
+   const parsedComment = parseComment(event.commentaire);
+@@ -74,6 +77,36 @@
+     retards: event.retard || {},
+     departAnticipes: event.departAnticipe || {}
+   });
++
++  // Synchronise le state local si l'event change (ex: via Server-Sent Events / DATA_UPDATED)
++  useEffect(() => {
++    setEquipesPresents(event.equipesPresents || []);
++    setJoueursPresents(event.joueursPresents || []);
++    setJoueursAbsents(event.joueursAbsents || []);
++    setJoueursNonJoueurs(event.joueursNonJoueurs || []);
++    setGuestPlayers(event.guestPlayers || []);
++    setRetards(event.retard || {});
++    setDepartAnticipes(event.departAnticipe || {});
++    
++    stateRefs.current = {
++      equipesPresents: event.equipesPresents || [],
++      joueursPresents: event.joueursPresents || [],
++      joueursAbsents: event.joueursAbsents || [],
++      joueursNonJoueurs: event.joueursNonJoueurs || [],
++      guestPlayers: event.guestPlayers || [],
++      retards: event.retard || {},
++      departAnticipes: event.departAnticipe || {}
++    };
++  }, [
++    event.equipesPresents,
++    event.joueursPresents,
++    event.joueursAbsents,
++    event.joueursNonJoueurs,
++    event.guestPlayers,
++    event.retard,
++    event.departAnticipe
++  ]);
++
+   const [expandedTeamIds, setExpandedTeamIds] = useState<string[]>([]);
+   const [showSearchBuffer, setShowSearchBuffer] = useState(false);
+   const [searchQuery, setSearchQuery] = useState('');
+@@ -88,6 +121,11 @@
+   const [nbTrainingTeams, setNbTrainingTeams] = useState<number>(2);
+   const [earlyDepartureTreatment, setEarlyDepartureTreatment] = useState<'normal' | 'exclude' | 'balance'>('balance');
+ 
++  // Signature des paramètres de la dernière génération. Si on regarde ce bouton
++  // deux fois de suite sans avoir rien touché, c'est que l'utilisateur redemande
++  // un autre tirage : le mode 'note' secoue alors légèrement les notes.
++  const lastGenerationRef = useRef<string | null>(null);
++
+   // États pour l'échange de joueurs (style iOS)
+   const [selectedSwapPlayerId, setSelectedSwapPlayerId] = useState<string | null>(null);
+   const [swappingPlayerIds, setSwappingPlayerIds] = useState<string[]>([]);
+@@ -97,7 +135,91 @@
+ 
+   // Warning si les équipes sont périmées (départ anticipé modifié après génération)
+   const [teamsOutdated, setTeamsOutdated] = useState<boolean>(false);
++
++  // Résultats des matchs joués entre équipes d'entraînement (19/07/2026, idée de
++  // Lucas + Kaelig) : capture pour constituer une base de données long terme.
++  type TrainingMatch = { id: string; teamALabel: string; teamAPlayers: string[]; scoreA: number; teamBLabel: string; teamBPlayers: string[]; scoreB: number };
++  const [trainingMatchesList, setTrainingMatchesList] = useState<TrainingMatch[]>([]);
++  type MatchDraft = { teamA: number | ''; scoreA: string; teamB: number | ''; scoreB: string };
++  const [matchDrafts, setMatchDrafts] = useState<MatchDraft[]>([]);
++
++  useEffect(() => {
++    let cancelled = false;
++    fetch(`${API_URL}/events/${event.id}/training-matches`, {
++      headers: { 'Authorization': `Bearer ${token}` }
++    })
++      .then(res => res.ok ? res.json() : { matches: [] })
++      .then(resData => { if (!cancelled) setTrainingMatchesList(resData.matches || []); })
++      .catch(() => { if (!cancelled) setTrainingMatchesList([]); });
++    return () => { cancelled = true; };
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [event.id]);
++
++  const handleAddMatchDraft = () => {
++    setMatchDrafts(prev => [...prev, { teamA: '', scoreA: '', teamB: '', scoreB: '' }]);
++  };
++
++  const handleUpdateMatchDraft = (idx: number, field: keyof MatchDraft, value: string) => {
++    setMatchDrafts(prev => prev.map((d, i) => {
++      if (i !== idx) return d;
++      if (field === 'teamA' || field === 'teamB') {
++        return { ...d, [field]: value === '' ? '' : Number(value) };
++      }
++      return { ...d, [field]: value };
++    }));
++  };
++
++  const handleDiscardMatchDraft = (idx: number) => {
++    setMatchDrafts(prev => prev.filter((_, i) => i !== idx));
++  };
++
++  const handleSaveMatchDraft = async (idx: number) => {
++    const draft = matchDrafts[idx];
++    if (draft.teamA === '' || draft.teamB === '' || draft.scoreA === '' || draft.scoreB === '') {
++      alert('Choisis les deux équipes et renseigne les deux scores.');
++      return;
++    }
++    if (draft.teamA === draft.teamB) {
++      alert('Choisis deux équipes différentes.');
++      return;
++    }
++    try {
++      const res = await fetch(`${API_URL}/events/${event.id}/training-matches`, {
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
++        body: JSON.stringify({
++          teamAIndex: draft.teamA,
++          scoreA: parseInt(draft.scoreA, 10),
++          teamBIndex: draft.teamB,
++          scoreB: parseInt(draft.scoreB, 10)
++        })
++      });
++      const resData = await res.json().catch(() => ({}));
++      if (!res.ok) throw new Error(resData.error || `Erreur serveur (${res.status})`);
++      setTrainingMatchesList(prev => [...prev, resData.match]);
++      setMatchDrafts(prev => prev.filter((_, i) => i !== idx));
++    } catch (err: any) {
++      alert("Erreur lors de l'enregistrement du match : " + (err.message || err));
++    }
++  };
+ 
++  const handleDeleteTrainingMatch = async (matchId: string) => {
++    if (!window.confirm('Supprimer ce résultat de match ?')) return;
++    try {
++      const res = await fetch(`${API_URL}/training-matches/${matchId}`, {
++        method: 'DELETE',
++        headers: { 'Authorization': `Bearer ${token}` }
++      });
++      if (!res.ok) {
++        const resData = await res.json().catch(() => ({}));
++        throw new Error(resData.error || `Erreur serveur (${res.status})`);
++      }
++      setTrainingMatchesList(prev => prev.filter(m => m.id !== matchId));
++    } catch (err: any) {
++      alert('Erreur lors de la suppression : ' + (err.message || err));
++    }
++  };
++
+   const shortNamesMap = getPlayerShortNamesMap(data.players);
+ 
+   const unassignedPlayers = trainingTeams.length > 0 
+@@ -162,14 +284,32 @@
+     });
+   };
+ 
+-  const handleAddGuest = (name: string, level: string) => {
++  const handleAddGuest = (name: string, level: string, note?: number) => {
+     if (!name.trim()) return;
+-    const newGuest = { id: `guest_${Date.now()}`, name: name.trim(), level };
++    const newGuest = { id: `guest_${Date.now()}`, name: name.trim(), level, note };
+     const nextGuests = [...guestPlayers, newGuest];
+     setGuestPlayers(nextGuests);
+     saveEventChanges({ guestPlayers: nextGuests });
+   };
+ 
++  // Note d'un invité : éphémère. Elle est stockée dans l'événement, jamais dans une
++  // fiche joueur. Laissée vide, on retombe sur la moyenne des notes de l'équipe
++  // correspondant au niveau déclaré à l'ajout.
++  const parseNote = (raw: string): number | undefined => {
++    const trimmed = raw.trim();
++    if (trimmed === '') return undefined;
++    const parsed = parseFloat(trimmed.replace(',', '.'));
++    if (isNaN(parsed)) return undefined;
++    return Math.min(20, Math.max(0, parsed));
++  };
++
++  const handleGuestNoteChange = (guestId: string, raw: string) => {
++    const note = parseNote(raw);
++    const nextGuests = guestPlayers.map(g => (g.id === guestId ? { ...g, note } : g));
++    setGuestPlayers(nextGuests);
++    saveEventChanges({ guestPlayers: nextGuests });
++  };
++
+   const handleRemoveGuest = (guestId: string) => {
+     const nextGuests = guestPlayers.filter(g => g.id !== guestId);
+     setGuestPlayers(nextGuests);
+@@ -429,7 +569,13 @@
+     return departTime < event.endTime;
+   };
+ 
+-  const generateTrainingTeams = (mode: 'balanced' | 'random') => {
++  // --- Notes de niveau /20 ---------------------------------------------------
++  // Les notes elles-memes ne transitent plus par le client (secretes, meme pour
++  // l'admin) : la generation "Par note" est desormais entierement calculee cote
++  // serveur (POST /api/events/:id/generate-teams-by-note), qui ne renvoie que des
++  // IDs. Aucun helper de note n'est necessaire ici.
++
++  const generateTrainingTeams = async (mode: 'balanced' | 'random' | 'note') => {
+     // 1. Filtrer les joueurs présents selon l'option choisie
+     let presentPlayerIds = [...joueursPresents].filter(pid => !joueursNonJoueurs.includes(pid));
+     guestPlayers.forEach(g => {
+@@ -445,17 +591,64 @@
+       return;
+     }
+ 
++    // Une regeneration à paramètres strictement identiques signifie que
++    // l'utilisateur n'aime pas le tirage précédent et en veut un autre. Les notes
++    // ne sont plus connues du client (secrètes) : la signature ne repose plus que
++    // sur les paramètres visibles ici.
++    const signature = JSON.stringify({
++      mode,
++      nb: nbTrainingTeams,
++      departure: earlyDepartureTreatment,
++      players: [...presentPlayerIds].sort().map(pid => [pid, departAnticipes[pid] || null])
++    });
++    const isRegeneration = lastGenerationRef.current === signature;
++    lastGenerationRef.current = signature;
++
+     // On prépare les groupes d'entraînement.
+     const groups: string[][] = Array.from({ length: nbTrainingTeams }, () => []);
+ 
+-    if (mode === 'random' && earlyDepartureTreatment !== 'balance') {
++    if (mode === 'note') {
++      // Répartition par note de niveau /20, indépendante de l'équipe d'origine.
++      // Calculée entièrement côté serveur : les notes ne quittent jamais le backend,
++      // seules les affectations d'équipes (des IDs) reviennent ici.
++      const leavingIds = presentPlayerIds.filter(pid => isActuallyEarlyDeparture(departAnticipes[pid]));
++      const presentGuests = guestPlayers.filter(g => presentPlayerIds.includes(g.id));
++
++      try {
++        const res = await fetch(`${API_URL}/events/${event.id}/generate-teams-by-note`, {
++          method: 'POST',
++          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
++          body: JSON.stringify({
++            presentPlayerIds,
++            leavingIds,
++            guestPlayers: presentGuests.map(g => ({ id: g.id, level: g.level, note: g.note })),
++            nbTeams: nbTrainingTeams,
++            balanceLeaves: earlyDepartureTreatment === 'balance',
++            regenerate: isRegeneration
++          })
++        });
++        const resData = await res.json().catch(() => ({}));
++        if (!res.ok) throw new Error(resData.error || `Erreur serveur (${res.status})`);
++
++        const newTeams: string[][] = Array.isArray(resData.teams) ? resData.teams : [];
++        setTrainingTeams(newTeams);
++        setTeamsOutdated(false);
++        saveEventChanges({ trainingTeams: newTeams });
++      } catch (err: any) {
++        alert("Erreur lors de la génération par note : " + (err.message || err));
++      }
++      return;
++    } else if (mode === 'random' && earlyDepartureTreatment !== 'balance') {
+       // Mélange aléatoire complet classique
+       const shuffled = [...presentPlayerIds].sort(() => Math.random() - 0.5);
+       shuffled.forEach((id, i) => groups[i % nbTrainingTeams].push(id));
+     } else {
+       // Répartition équilibrée (mode balanced, ou option 'balance' pour les départs)
+       // Étape 1 : Regrouper les joueurs présents par leur équipe d'origine dans l'ordre de niveau.
+-      const LEVEL_ORDER = ['1M', '2M', '1F', '3M', 'Junior', '4M', 'Cadet'];
++      // Doit correspondre EXACTEMENT aux noms des équipes en base : un niveau
++      // absent d'ici, ou mal orthographié, fait tomber ses joueurs dans 'Others'
++      // où ils sont traités comme un seul niveau indifférencié.
++      const LEVEL_ORDER = ['1M', '2M', '1F', '3M', 'Junior', '4M', 'Cadet', 'Minime'];
+       
+       const partitions: Record<string, { stay: string[]; leave: string[] }> = {};
+       LEVEL_ORDER.forEach(level => {
+@@ -593,6 +786,38 @@
+     saveEventChanges({ trainingTeams: [] });
+   };
+ 
++  // Mode "Libre" (19/07/2026, idee de Lucas + Kaelig) : au lieu de generer les
++  // equipes automatiquement, on part de N groupes vides et on assigne les
++  // joueurs a la main -- utile pour sauvegarder une composition choisie a la
++  // main sur le terrain (ex: 1M contre 2M), qui disparaissait sinon.
++  const startFreeComposition = () => {
++    const empty: string[][] = Array.from({ length: nbTrainingTeams }, () => []);
++    setTrainingTeams(empty);
++    setTeamsOutdated(false);
++    lastGenerationRef.current = null;
++    saveEventChanges({ trainingTeams: empty });
++  };
++
++  // Assigne en un clic tous les membres presents d'une equipe du club (ex: "1M")
++  // a une equipe d'entrainement donnee -- pratique pour "on joue 1M contre 2M"
++  // sans avoir a cocher chaque joueur un par un.
++  const handleAssignClubTeamToSlot = (clubTeamId: string, slotIndex: number) => {
++    const clubTeam = data.teams.find(t => t.id_equipe === clubTeamId);
++    if (!clubTeam) return;
++    const memberIds = [...(clubTeam.players || []), ...(clubTeam.coaches || [])];
++    const presentMembers = memberIds.filter(pid => joueursPresents.includes(pid) && !joueursNonJoueurs.includes(pid));
++    if (presentMembers.length === 0) {
++      alert(`Aucun membre présent de l'équipe ${clubTeam.name}.`);
++      return;
++    }
++    // On retire d'abord ces joueurs de toute autre equipe d'entrainement, puis on
++    // les ajoute tous au slot cible.
++    const cleaned = trainingTeams.map(g => g.filter(pid => !presentMembers.includes(pid)));
++    const nextTeams = cleaned.map((g, idx) => idx === slotIndex ? [...g, ...presentMembers.filter(pid => !g.includes(pid))] : g);
++    setTrainingTeams(nextTeams);
++    saveEventChanges({ trainingTeams: nextTeams });
++  };
++
+   const handlePlayerSwapClick = (pid: string) => {
+     if (user?.role !== 'admin') return;
+ 
+@@ -642,6 +867,34 @@
+     }
+   };
+ 
++  const handleTeamClick = (gi: number) => {
++    if (user?.role !== 'admin' || !selectedSwapPlayerId) return;
++
++    const pid = selectedSwapPlayerId;
++    const nextTeams = trainingTeams.map(group => [...group]);
++
++    let currentGi = -1;
++    let pIdx = -1;
++    for (let i = 0; i < nextTeams.length; i++) {
++      const idx = nextTeams[i].indexOf(pid);
++      if (idx !== -1) {
++        currentGi = i;
++        pIdx = idx;
++        break;
++      }
++    }
++
++    if (currentGi !== -1 && currentGi !== gi) {
++      nextTeams[currentGi].splice(pIdx, 1);
++      nextTeams[gi].push(pid);
++
++      setTrainingTeams(nextTeams);
++      saveEventChanges({ trainingTeams: nextTeams });
++    }
++
++    setSelectedSwapPlayerId(null);
++  };
++
+   return (
+     <div className="modal" style={{ display: 'flex' }} onClick={() => setSelectedSwapPlayerId(null)}>
+       <style>{`
+@@ -1180,63 +1433,59 @@
+                                           )}
+                                         </div>
+                                       )}
+-                                      <label htmlFor={!isFuture ? `player-pres-team-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+-                                        <span>{shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}</span>
++                                      <label htmlFor={!isFuture ? `player-pres-team-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginLeft: '10px' }}>
++                                        {shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}
+                                         {team.coaches?.includes(player.id) && (
+-                                          <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.15)', color: '#a78bfa', border: '1px solid rgba(139, 92, 246, 0.3)', fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', lineHeight: '1.2' }}>
++                                          <span style={{ marginLeft: '6px', fontSize: '0.7rem', background: 'var(--accent-primary)', color: 'white', padding: '2px 6px', borderRadius: '10px' }}>
+                                             Coach
+                                           </span>
+                                         )}
+-                                        {player.bonnet && <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>(Bonnet: {player.bonnet})</span>}
++                                        {player.bonnet && <span style={{ opacity: 0.7, fontSize: '0.75rem', marginLeft: '4px' }}>(Bonnet: {player.bonnet})</span>}
+                                       </label>
+-                                    </div>
+ 
+-                                    {isPresent && (
+-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+-                                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Retard:</span>
+-                                          <input
+-                                            type="number"
+-                                            min="0"
+-                                            value={retards[player.id] !== undefined ? retards[player.id] : ''}
+-                                            onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
+-                                            placeholder="0"
+-                                            
+-                                            style={{ 
+-                                              width: '45px', 
+-                                              padding: '2px 4px', 
+-                                              fontSize: '0.8rem', 
+-                                              borderRadius: '4px', 
+-                                              border: '1px solid var(--surface-border)', 
+-                                              background: 'var(--hover-bg)', 
+-                                              color: 'var(--text-primary)',
+-                                              marginBottom: 0
+-                                            }}
+-                                          />
+-                                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>min</span>
+-                                        </div>
+-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+-                                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Départ:</span>
+-                                          <input
+-                                            type="time"
+-                                            value={departAnticipes[player.id] || event.endTime}
+-                                            onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
+-                                            
+-                                            style={{ 
+-                                              padding: '2px 4px', 
+-                                              fontSize: '0.8rem', 
+-                                              borderRadius: '4px', 
+-                                              border: '1px solid var(--surface-border)', 
+-                                              background: 'var(--hover-bg)', 
+-                                              color: 'var(--text-primary)',
+-                                              marginBottom: 0,
+-                                              width: '80px'
+-                                            }}
+-                                          />
++                                      {isPresent && (
++                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'nowrap' }}>
++                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Retard:</span>
++                                            <input
++                                              type="number"
++                                              min="0"
++                                              value={retards[player.id] !== undefined ? retards[player.id] : ''}
++                                              onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
++                                              placeholder="0"
++                                              style={{ 
++                                                width: '35px', 
++                                                padding: '2px 4px', 
++                                                fontSize: '0.75rem', 
++                                                borderRadius: '4px', 
++                                                border: '1px solid var(--surface-border)', 
++                                                background: 'var(--hover-bg)', 
++                                                color: 'var(--text-primary)',
++                                                marginBottom: 0
++                                              }}
++                                            />
++                                          </div>
++                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Départ:</span>
++                                            <input
++                                              type="time"
++                                              value={departAnticipes[player.id] || event.endTime}
++                                              onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
++                                              style={{ 
++                                                padding: '2px 4px', 
++                                                fontSize: '0.75rem', 
++                                                borderRadius: '4px', 
++                                                border: '1px solid var(--surface-border)', 
++                                                background: 'var(--hover-bg)', 
++                                                color: 'var(--text-primary)',
++                                                marginBottom: 0,
++                                                width: '65px'
++                                              }}
++                                            />
++                                          </div>
+                                         </div>
+-                                      </div>
+-                                    )}
+-                                  </div>
++                                      )}
++                                    </div>
+                                 </div>
+                                 );
+                               })}
+@@ -1461,57 +1710,56 @@
+                                         )}
+                                       </div>
+                                     )}
+-                                    <label htmlFor={!isFuture ? `player-pres-unassigned-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.9rem' }}>
++                                    <label htmlFor={!isFuture ? `player-pres-unassigned-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                       {shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`} {player.bonnet && <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>(Bonnet: {player.bonnet})</span>}
+                                     </label>
+-                                  </div>
+ 
+-                                  {isPresent && (
+-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', padding: '0 12px 8px 12px' }}>
+-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+-                                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Retard:</span>
+-                                        <input
+-                                          type="number"
+-                                          min="0"
+-                                          value={retards[player.id] !== undefined ? retards[player.id] : ''}
+-                                          onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
+-                                          placeholder="0"
+-                                          
+-                                          style={{ 
+-                                            width: '45px', 
+-                                            padding: '2px 4px', 
+-                                            fontSize: '0.8rem', 
+-                                            borderRadius: '4px', 
+-                                            border: '1px solid var(--surface-border)', 
+-                                            background: 'var(--hover-bg)', 
+-                                            color: 'var(--text-primary)',
+-                                            marginBottom: 0
+-                                          }}
+-                                        />
+-                                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>min</span>
++                                    {isPresent && (
++                                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'nowrap' }}>
++                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                                          <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Retard:</span>
++                                          <input
++                                            type="number"
++                                            min="0"
++                                            value={retards[player.id] !== undefined ? retards[player.id] : ''}
++                                            onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
++                                            placeholder="0"
++                                            
++                                            style={{ 
++                                              width: '35px', 
++                                              padding: '2px 4px', 
++                                              fontSize: '0.75rem', 
++                                              borderRadius: '4px', 
++                                              border: '1px solid var(--surface-border)', 
++                                              background: 'var(--hover-bg)', 
++                                              color: 'var(--text-primary)',
++                                              marginBottom: 0
++                                            }}
++                                          />
++                                        </div>
++                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                                          <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Départ:</span>
++                                          <input
++                                            type="time"
++                                            value={departAnticipes[player.id] || event.endTime}
++                                            onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
++                                            
++                                            style={{ 
++                                              padding: '2px 4px', 
++                                              fontSize: '0.75rem', 
++                                              borderRadius: '4px', 
++                                              border: '1px solid var(--surface-border)', 
++                                              background: 'var(--hover-bg)', 
++                                              color: 'var(--text-primary)',
++                                              marginBottom: 0,
++                                              width: '65px'
++                                            }}
++                                          />
++                                        </div>
+                                       </div>
+-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+-                                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Départ:</span>
+-                                        <input
+-                                          type="time"
+-                                          value={departAnticipes[player.id] || event.endTime}
+-                                          onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
+-                                          
+-                                          style={{ 
+-                                            padding: '2px 4px', 
+-                                            fontSize: '0.8rem', 
+-                                            borderRadius: '4px', 
+-                                            border: '1px solid var(--surface-border)', 
+-                                            background: 'var(--hover-bg)', 
+-                                            color: 'var(--text-primary)',
+-                                            marginBottom: 0,
+-                                            width: '80px'
+-                                          }}
+-                                        />
+-                                      </div>
+-                                    </div>
+-                                  )}
++                                    )}
+                                   </div>
++                                  </div>
+                                 </div>
+                               );
+                             })}
+@@ -1732,8 +1980,8 @@
+                                           newNonJoueurs = newNonJoueurs.filter(id => id !== player.id);
+                                         }
+                                         setJoueursNonJoueurs(newNonJoueurs);
+-  updateRsvp(event.id, player.id, e.target.checked ? 'not_playing' : 'present', retards[player.id], departAnticipes[player.id]);
+-}}
++                                        updateRsvp(event.id, player.id, e.target.checked ? 'not_playing' : 'present', retards[player.id], departAnticipes[player.id]);
++                                      }}
+                                       style={{ margin: 0 }}
+                                     />
+                                     Ne joue pas
+@@ -1741,7 +1989,7 @@
+                                 )}
+                               </div>
+                             )}
+-                            <label htmlFor={!isFuture ? `search-player-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
++                            <label htmlFor={!isFuture ? `search-player-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                               <b>{shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}</b>
+                               {data.teams.some(t => t.coaches?.includes(player.id)) && (
+                                 <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.15)', color: '#a78bfa', border: '1px solid rgba(139, 92, 246, 0.3)', fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', lineHeight: '1.2' }}>
+@@ -1754,53 +2002,52 @@
+                                 </span>
+                               )}
+                             </label>
+-                          </div>
+ 
+-                          {isPresent && (
+-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+-                                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Retard:</span>
+-                                <input
+-                                  type="number"
+-                                  min="0"
+-                                  value={retards[player.id] !== undefined ? retards[player.id] : ''}
+-                                  onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
+-                                  placeholder="0"
+-                                  
+-                                  style={{
+-                                    width: '50px',
+-                                    padding: '4px 6px',
+-                                    fontSize: '0.85rem',
+-                                    borderRadius: '4px',
+-                                    border: '1px solid var(--surface-border)',
+-                                    background: 'var(--hover-bg)',
+-                                    color: 'var(--text-primary)',
+-                                    marginBottom: 0
+-                                  }}
+-                                />
+-                                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>min</span>
++                            {isPresent && (
++                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'nowrap' }}>
++                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Retard:</span>
++                                  <input
++                                    type="number"
++                                    min="0"
++                                    value={retards[player.id] !== undefined ? retards[player.id] : ''}
++                                    onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
++                                    placeholder="0"
++                                    
++                                    style={{
++                                      width: '35px',
++                                      padding: '2px 4px',
++                                      fontSize: '0.75rem',
++                                      borderRadius: '4px',
++                                      border: '1px solid var(--surface-border)',
++                                      background: 'var(--hover-bg)',
++                                      color: 'var(--text-primary)',
++                                      marginBottom: 0
++                                    }}
++                                  />
++                                </div>
++                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Départ:</span>
++                                  <input
++                                    type="time"
++                                    value={departAnticipes[player.id] || ''}
++                                    onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
++                                    
++                                    style={{
++                                      padding: '2px 4px',
++                                      fontSize: '0.75rem',
++                                      borderRadius: '4px',
++                                      border: '1px solid var(--surface-border)',
++                                      background: 'var(--hover-bg)',
++                                      color: 'var(--text-primary)',
++                                      marginBottom: 0,
++                                      width: '65px'
++                                    }}
++                                  />
++                                </div>
+                               </div>
+-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+-                                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Départ:</span>
+-                                <input
+-                                  type="time"
+-                                  value={departAnticipes[player.id] || ''}
+-                                  onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
+-                                  
+-                                  style={{
+-                                    padding: '4px 6px',
+-                                    fontSize: '0.85rem',
+-                                    borderRadius: '4px',
+-                                    border: '1px solid var(--surface-border)',
+-                                    background: 'var(--hover-bg)',
+-                                    color: 'var(--text-primary)',
+-                                    marginBottom: 0,
+-                                    width: '90px'
+-                                  }}
+-                                />
+-                              </div>
+-                            </div>
+-                          )}
++                            )}
++                          </div>
+                         </div>
+                       );
+                     })}
+@@ -1820,33 +2067,63 @@
+                 
+                 {guestPlayers.length > 0 && (
+                   <div style={{ marginBottom: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+-                    {guestPlayers.map(guest => (
+-                      <div key={guest.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--list-bg)', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)' }}>
+-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
++                    {guestPlayers.map(guest => {
++                      const hasOwnNote = typeof guest.note === 'number';
++                      return (
++                      <div key={guest.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--list-bg)', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', gap: '8px' }}>
++                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                           <span style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{guest.name}</span>
+                           <span style={{ fontSize: '0.75rem', background: 'rgba(148, 163, 184, 0.2)', padding: '2px 6px', borderRadius: '4px', color: '#94a3b8' }}>
+                             Niveau {guest.level}
+                           </span>
++                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
++                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{showNoteLabel ? 'Note :' : 'Niveau :'}</span>
++                            <input
++                              type="number"
++                              min="0"
++                              max="20"
++                              step="0.5"
++                              value={hasOwnNote ? guest.note : ''}
++                              placeholder="auto"
++                              onChange={(e) => handleGuestNoteChange(guest.id, e.target.value)}
++                              title={hasOwnNote
++                                ? "Note saisie à la main. Elle ne vaut que pour cette séance et n'est jamais enregistrée dans une fiche joueur."
++                                : `Vide = niveau moyen de l'équipe ${guest.level} (calcul interne, non affiché).`}
++                              style={{
++                                width: '52px',
++                                padding: '2px 4px',
++                                fontSize: '0.8rem',
++                                borderRadius: '4px',
++                                border: hasOwnNote ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid var(--surface-border)',
++                                background: 'var(--hover-bg)',
++                                color: hasOwnNote ? '#34d399' : 'var(--text-secondary)',
++                                marginBottom: 0,
++                                textAlign: 'center'
++                              }}
++                            />
++                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>/20</span>
++                          </div>
+                         </div>
+                         <button 
+                           type="button" 
+                           onClick={() => handleRemoveGuest(guest.id)}
+-                          style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}
++                          style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px', flexShrink: 0 }}
+                           title="Retirer l'invité"
+                         >
+                           <X size={16} />
+                         </button>
+                       </div>
+-                    ))}
++                      );
++                    })}
+                   </div>
+                 )}
+ 
+-                <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
++                <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                   <input 
+                     type="text" 
+                     id="new-guest-name"
+                     placeholder="Nom de l'invité"
+-                    style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', marginBottom: 0 }}
++                    style={{ flex: 1, minWidth: '120px', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', marginBottom: 0 }}
+                   />
+                   <select 
+                     id="new-guest-level"
+@@ -1859,15 +2136,28 @@
+                     <option value="Junior">Niveau Junior</option>
+                     <option value="4M">Niveau 4M</option>
+                     <option value="Cadet">Niveau Cadet</option>
++                    <option value="Minime">Niveau Minime</option>
+                   </select>
++                  <input
++                    type="number"
++                    id="new-guest-note"
++                    min="0"
++                    max="20"
++                    step="0.5"
++                    placeholder={showNoteLabel ? "Note" : "Niveau"}
++                    title="Optionnel. Laissé vide, l'invité prend la moyenne des notes de l'équipe du niveau choisi. Cette note ne vaut que pour cette séance."
++                    style={{ width: '78px', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', marginBottom: 0 }}
++                  />
+                   <button 
+                     type="button"
+                     onClick={() => {
+                       const nameInput = document.getElementById('new-guest-name') as HTMLInputElement;
+                       const levelSelect = document.getElementById('new-guest-level') as HTMLSelectElement;
++                      const noteInput = document.getElementById('new-guest-note') as HTMLInputElement | null;
+                       if (nameInput && levelSelect && nameInput.value) {
+-                        handleAddGuest(nameInput.value, levelSelect.value);
++                        handleAddGuest(nameInput.value, levelSelect.value, parseNote(noteInput?.value ?? ''));
+                         nameInput.value = '';
++                        if (noteInput) noteInput.value = '';
+                       }
+                     }}
+                     style={{ padding: '8px 16px', background: 'var(--primary-color)', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.9rem' }}
+@@ -1958,6 +2248,40 @@
+                   >
+                     🎲 Aléatoire
+                   </button>
++                  <button
++                    type="button"
++                    onClick={() => generateTrainingTeams('note')}
++                    title="Équilibre les moyennes à partir de la note de niveau /20 de chaque joueur, sans tenir compte de son équipe. Recliquer sans rien changer donne un autre tirage."
++                    style={{
++                      padding: '8px 14px',
++                      borderRadius: '8px',
++                      border: '1px solid rgba(16, 185, 129, 0.4)',
++                      background: 'rgba(16, 185, 129, 0.12)',
++                      color: '#34d399',
++                      cursor: 'pointer',
++                      fontSize: '0.85rem',
++                      fontWeight: '600'
++                    }}
++                  >
++                    📊 {showNoteLabel ? 'Par note' : 'Par niveaux'}
++                  </button>
++                  <button
++                    type="button"
++                    onClick={startFreeComposition}
++                    title="Crée des équipes vides à composer soi-même (ex : 1M contre 2M). Assigne ensuite chaque joueur présent via le menu qui apparaît en dessous."
++                    style={{
++                      padding: '8px 14px',
++                      borderRadius: '8px',
++                      border: '1px solid rgba(148, 163, 184, 0.4)',
++                      background: 'rgba(148, 163, 184, 0.12)',
++                      color: '#cbd5e1',
++                      cursor: 'pointer',
++                      fontSize: '0.85rem',
++                      fontWeight: '600'
++                    }}
++                  >
++                    ✏️ Libre
++                  </button>
+                   {trainingTeams.length > 0 && (
+                     <button
+                       type="button"
+@@ -2006,21 +2330,23 @@
+                 </div>
+               )}
+ 
+-              {trainingTeams.length > 0 && (unassignedPlayers.length > 0 || absentAssignedPlayers.length > 0) && (
++              {trainingTeams.length > 0 && (unassignedPlayers.length > 0 || absentAssignedPlayers.length > 0) && (() => {
++                const allGroupsEmpty = trainingTeams.every(g => g.length === 0);
++                return (
+                 <div style={{
+-                  background: 'rgba(239, 68, 68, 0.08)',
+-                  border: '1px solid rgba(239, 68, 68, 0.3)',
++                  background: allGroupsEmpty ? 'rgba(99, 102, 241, 0.08)' : 'rgba(239, 68, 68, 0.08)',
++                  border: allGroupsEmpty ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid rgba(239, 68, 68, 0.3)',
+                   borderRadius: '10px',
+                   padding: '12px 16px',
+                   marginBottom: '16px',
+                   fontSize: '0.85rem',
+-                  color: '#f87171',
++                  color: allGroupsEmpty ? '#a5b4fc' : '#f87171',
+                   display: 'flex',
+                   flexDirection: 'column',
+                   gap: '10px'
+                 }}>
+-                  <div style={{ fontWeight: '700', color: '#fca5a5', display: 'flex', alignItems: 'center', gap: '6px' }}>
+-                    <span>⚠️</span> Modification des présences détectée
++                  <div style={{ fontWeight: '700', color: allGroupsEmpty ? '#c7d2fe' : '#fca5a5', display: 'flex', alignItems: 'center', gap: '6px' }}>
++                    {allGroupsEmpty ? <><span>✏️</span> Composition libre — assigne chaque joueur présent à une équipe</> : <><span>⚠️</span> Modification des présences détectée</>}
+                   </div>
+                   
+                   {unassignedPlayers.map(pid => {
+@@ -2080,7 +2406,8 @@
+                     );
+                   })}
+                 </div>
+-              )}
++                );
++              })()}
+ 
+               {trainingTeams.length > 0 && (
+                 <div style={{
+@@ -2102,12 +2429,21 @@
+                     const color = teamColors[gi % teamColors.length];
+                     const letter = String.fromCharCode(65 + gi);
+                     return (
+-                      <div key={gi} style={{
+-                        border: `1px solid ${color.border}`,
+-                        borderRadius: '10px',
+-                        background: color.bg,
+-                        overflow: 'hidden'
+-                      }}>
++                        <div key={gi} style={{
++                          border: `1px solid ${color.border}`,
++                          borderRadius: '10px',
++                          background: color.bg,
++                          overflow: 'hidden',
++                          cursor: selectedSwapPlayerId ? 'pointer' : 'default',
++                          transition: 'box-shadow 0.2s',
++                          boxShadow: selectedSwapPlayerId ? `0 0 8px ${color.border}` : 'none'
++                        }}
++                        onClick={(e) => {
++                          if (selectedSwapPlayerId) {
++                            e.stopPropagation();
++                            handleTeamClick(gi);
++                          }
++                        }}>
+                         <div style={{
+                           padding: '8px 12px',
+                           fontWeight: '700',
+@@ -2118,6 +2454,27 @@
+                         }}>
+                           Équipe {letter} ({group.length})
+                         </div>
++                        {user?.role === 'admin' && data.teams.length > 0 && (
++                          <div style={{ padding: '6px 8px', borderBottom: `1px solid ${color.border}` }}>
++                            <select
++                              defaultValue=""
++                              onChange={(e) => {
++                                const val = e.target.value;
++                                if (val !== '') {
++                                  handleAssignClubTeamToSlot(val, gi);
++                                  e.target.value = '';
++                                }
++                              }}
++                              title="Assigne en un clic tous les joueurs présents de cette équipe du club à ce groupe"
++                              style={{ width: '100%', padding: '3px 4px', borderRadius: '4px', background: 'var(--modal-bg)', border: '1px solid var(--surface-border)', color: 'var(--text-secondary)', fontSize: '0.72rem', cursor: 'pointer' }}
++                            >
++                              <option value="" disabled>+ équipe club...</option>
++                              {data.teams.map(t => (
++                                <option key={t.id_equipe} value={t.id_equipe}>{t.name}</option>
++                              ))}
++                            </select>
++                          </div>
++                        )}
+                         <div style={{ padding: '8px' }}>
+                           {group.map(pid => {
+                             let isGuest = false;
+@@ -2187,6 +2544,102 @@
+                 </div>
+               )}
+               {trainingTeams.length > 0 && (
++                <div style={{ marginTop: '16px', borderTop: '1px solid var(--surface-border)', paddingTop: '14px' }}>
++                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
++                    <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', margin: 0 }}>🎮 Résultats des matchs ({trainingMatchesList.length})</h4>
++                    {hasEditPermission && (
++                      <button
++                        type="button"
++                        onClick={handleAddMatchDraft}
++                        style={{ fontSize: '0.8rem', padding: '4px 10px', background: 'rgba(59,130,246,0.2)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.3)', borderRadius: '6px', cursor: 'pointer' }}
++                      >
++                        + Ajouter
++                      </button>
++                    )}
++                  </div>
++
++                  {trainingMatchesList.length === 0 && matchDrafts.length === 0 && (
++                    <p className="text-secondary" style={{ fontSize: '0.85rem', margin: 0 }}>Aucun match enregistré pour cette séance.</p>
++                  )}
++
++                  {trainingMatchesList.length > 0 && (
++                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: matchDrafts.length > 0 ? '10px' : 0 }}>
++                      {trainingMatchesList.map(m => (
++                        <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', background: 'var(--list-bg)', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', fontSize: '0.85rem' }}>
++                          <span>Équipe {m.teamALabel} <b style={{ color: 'var(--primary-color)' }}>{m.scoreA} - {m.scoreB}</b> Équipe {m.teamBLabel}</span>
++                          {hasEditPermission && (
++                            <button
++                              type="button"
++                              onClick={() => handleDeleteTrainingMatch(m.id)}
++                              style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
++                              title="Supprimer ce résultat"
++                            >
++                              <X size={14} />
++                            </button>
++                          )}
++                        </div>
++                      ))}
++                    </div>
++                  )}
++
++                  {matchDrafts.map((draft, idx) => (
++                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
++                      <select
++                        value={draft.teamA}
++                        onChange={(e) => handleUpdateMatchDraft(idx, 'teamA', e.target.value)}
++                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
++                      >
++                        <option value="" disabled>Équipe...</option>
++                        {trainingTeams.map((_, i) => (
++                          <option key={i} value={i}>Équipe {String.fromCharCode(65 + i)}</option>
++                        ))}
++                      </select>
++                      <input
++                        type="number" min="0"
++                        value={draft.scoreA}
++                        onChange={(e) => handleUpdateMatchDraft(idx, 'scoreA', e.target.value)}
++                        placeholder="0"
++                        style={{ width: '48px', padding: '6px 4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
++                      />
++                      <span style={{ color: 'var(--text-secondary)' }}>-</span>
++                      <input
++                        type="number" min="0"
++                        value={draft.scoreB}
++                        onChange={(e) => handleUpdateMatchDraft(idx, 'scoreB', e.target.value)}
++                        placeholder="0"
++                        style={{ width: '48px', padding: '6px 4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
++                      />
++                      <select
++                        value={draft.teamB}
++                        onChange={(e) => handleUpdateMatchDraft(idx, 'teamB', e.target.value)}
++                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
++                      >
++                        <option value="" disabled>Équipe...</option>
++                        {trainingTeams.map((_, i) => (
++                          <option key={i} value={i}>Équipe {String.fromCharCode(65 + i)}</option>
++                        ))}
++                      </select>
++                      <button
++                        type="button"
++                        onClick={() => handleSaveMatchDraft(idx)}
++                        style={{ fontSize: '0.8rem', padding: '6px 10px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '6px', cursor: 'pointer' }}
++                      >
++                        Enregistrer
++                      </button>
++                      <button
++                        type="button"
++                        onClick={() => handleDiscardMatchDraft(idx)}
++                        style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}
++                        title="Annuler cette ligne"
++                      >
++                        <X size={16} />
++                      </button>
++                    </div>
++                  ))}
++                </div>
++              )}
++
++              {trainingTeams.length > 0 && (
+                 <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                   <span>💡</span>
+                   <span>Conseil : Prenez une capture d'écran une fois que les équipes conviennent, au cas où un administrateur les modifierait après.</span>

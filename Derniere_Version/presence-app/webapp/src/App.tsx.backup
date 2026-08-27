@@ -1,0 +1,194 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Timeline } from './pages/Timeline';
+import { Teams } from './pages/Teams';
+import { Players } from './pages/Players';
+import { Settings } from './pages/Settings';
+import { VideosView } from './pages/VideosView';
+import { BottomNav } from './components/BottomNav';
+
+const SwipeLayout: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [activeIndex, setActiveIndex] = useState(1); // Default to index 1 (Timeline Club)
+
+  const paths = ['/hors-club', '/', '/teams', '/players', '/settings'];
+
+  // Scroll to index when location changes
+  useEffect(() => {
+    let index = paths.indexOf(location.pathname);
+    if (index === -1) index = 1;
+
+    if (containerRef.current && activeIndex !== index) {
+      const scrollTarget = index * window.innerWidth;
+      containerRef.current.scrollTo({ left: scrollTarget, behavior: 'smooth' });
+      setActiveIndex(index);
+    }
+  }, [location.pathname]);
+
+  // Observer to update location on swipe
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    
+    let timeout: ReturnType<typeof setTimeout>;
+    const handleScroll = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => {
+        const index = Math.round(container.scrollLeft / window.innerWidth);
+        if (index !== activeIndex && index >= 0 && index < paths.length) {
+          setActiveIndex(index);
+          // Only replace if the path doesn't match to avoid infinite loop
+          if (location.pathname !== paths[index]) {
+            navigate(paths[index] + location.search, { replace: true });
+          }
+        }
+      }, 100);
+    };
+
+    container.addEventListener('scroll', handleScroll);
+    return () => {
+      container.removeEventListener('scroll', handleScroll);
+      clearTimeout(timeout);
+    };
+  }, [activeIndex, navigate, location.search]);
+
+  // Adjust scroll position on window resize
+  useEffect(() => {
+    const handleResize = () => {
+      if (containerRef.current) {
+        containerRef.current.scrollTo({ left: activeIndex * window.innerWidth, behavior: 'auto' });
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [activeIndex]);
+
+  const pageStyle: React.CSSProperties = {
+    scrollSnapAlign: 'start',
+    flex: '0 0 100vw',
+    width: '100vw',
+    height: '100%',
+    overflowY: 'auto',
+    overflowX: 'hidden'
+  };
+
+  return (
+    <div 
+      ref={containerRef}
+      style={{ 
+        display: 'flex', 
+        overflowX: 'auto', 
+        scrollSnapType: 'x mandatory', 
+        width: '100vw', 
+        height: '100%', 
+        overscrollBehaviorX: 'none',
+        scrollbarWidth: 'none',
+        msOverflowStyle: 'none'
+      }}
+      className="hide-scrollbar"
+    >
+      <div className="swipe-page" style={pageStyle}>
+        <Timeline tabProp="team" isActiveView={activeIndex === 0} />
+      </div>
+      <div className="swipe-page" style={pageStyle}>
+        <Timeline tabProp="club" isActiveView={activeIndex === 1} />
+      </div>
+      <div className="swipe-page" style={pageStyle}>
+        <Teams isActiveView={activeIndex === 2} />
+      </div>
+      <div className="swipe-page" style={pageStyle}>
+        <Players isActiveView={activeIndex === 3} />
+      </div>
+      <div className="swipe-page" style={pageStyle}>
+        <Settings isActiveView={activeIndex === 4} />
+      </div>
+    </div>
+  );
+};
+
+function App() {
+  const [showVideos, setShowVideos] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
+
+  useEffect(() => {
+    // Detect iOS (iPhone, iPad, iPod)
+    const checkIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    setIsIOS(checkIOS);
+
+    const handleToggle = () => setShowVideos(prev => !prev);
+    window.addEventListener('toggle-videos', handleToggle);
+    return () => window.removeEventListener('toggle-videos', handleToggle);
+  }, []);
+
+  return (
+    <>
+      <div style={{
+        perspective: '1200px',
+        width: '100vw',
+        height: '100vh',
+        overflow: 'hidden',
+        position: 'fixed',
+        top: 0,
+        left: 0
+      }}>
+        <div style={{
+          width: '100%',
+          height: '100%',
+          position: 'relative',
+          transition: 'transform 0.6s cubic-bezier(0.4, 0.0, 0.2, 1)',
+          transformStyle: isIOS ? 'flat' : 'preserve-3d',
+          WebkitTransformStyle: isIOS ? 'flat' : 'preserve-3d',
+          transform: (!isIOS && showVideos) ? 'rotateY(-180deg)' : 'rotateY(0deg)'
+        }}>
+          {/* FRONT FACE (Main App) */}
+          <div style={{
+            position: 'absolute',
+            width: '100%',
+            height: '100%',
+            backfaceVisibility: 'hidden',
+            WebkitBackfaceVisibility: 'hidden',
+            backgroundColor: 'var(--bg-color)',
+            display: 'flex',
+            flexDirection: 'column',
+            transition: isIOS ? 'transform 0.6s cubic-bezier(0.4, 0.0, 0.2, 1), opacity 0.6s' : 'none',
+            transform: isIOS ? (showVideos ? 'rotateY(-180deg)' : 'rotateY(0deg)') : 'none',
+            opacity: isIOS ? (showVideos ? 0 : 1) : 1,
+            pointerEvents: showVideos ? 'none' : 'auto',
+            zIndex: isIOS ? (showVideos ? 0 : 1) : 1
+          }}>
+            <main style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: '65px', padding: 0 }}>
+              <Routes>
+                <Route path="*" element={<SwipeLayout />} />
+              </Routes>
+            </main>
+            <BottomNav />
+          </div>
+
+          {/* BACK FACE (Videos View) */}
+          <div style={{
+            position: 'absolute',
+            width: '100%',
+            height: '100%',
+            backfaceVisibility: 'hidden',
+            WebkitBackfaceVisibility: 'hidden',
+            backgroundColor: '#0f0f0f',
+            display: 'flex',
+            flexDirection: 'column',
+            transition: isIOS ? 'transform 0.6s cubic-bezier(0.4, 0.0, 0.2, 1), opacity 0.6s' : 'none',
+            transform: isIOS ? (showVideos ? 'rotateY(0deg)' : 'rotateY(180deg)') : 'rotateY(180deg)',
+            opacity: isIOS ? (showVideos ? 1 : 0) : 1,
+            pointerEvents: showVideos ? 'auto' : 'none',
+            zIndex: isIOS ? (showVideos ? 1 : 0) : 0
+          }}>
+            <VideosView onClose={() => setShowVideos(false)} />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export default App;
+

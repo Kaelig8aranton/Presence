@@ -1,0 +1,120 @@
+- 1 permettre de déplacer un event de la timeline club vers la timeline hors club et inversement. 
+- 2 afficher une stat visible dans les stats d'équipe qui montrera le nombre de fois où l'équipe aura jouer ensemble en entraînement, c'est à dire en tant qu'équipe club, cela aidera à maintenir une certaine équité entre les équipe pour qu'aucune ne se mise en avant ou en retrait par rapport aux autres.
+- 4 enlever le blockage momentané d'un compte après plusieurs echec du mdp.
+- 5 rendre le bouton enregistrer de la fiche event flotant pour pouvoir fermer la fiche plus facilement sans à avoir à scroll jusqu'en bas.
+- 6 les joueurs en grandissant change de catégorie et donc d'équipe, mais quand un cadet est présent à un event, il est dans la ligne cadet. Et lorsqu'il passe junior, il ne faut pas le changer de ligne sur tout les events ou il a déjà été présent, du passé, ou li était bien en cadet. En revanche pour les event à venir on peut le passer en junior.
+
+- 6 Génération d'équipe équilibré : 
+aux entraînement il y a plusieurs présentes : 1M, 2M, 3M, 1F, 4, Junior. 
+chez les hommes les meilleurs sont en 1M, puis 2M, puis 3M, puis 4. 
+Chez les femmes les meilleurs sont en 1F, puis 4. 
+Les Juniors ont moins de 18 ans.
+Notre joue en 3-3, 3 avants et 3 arrières sur le terrains et 4 remplaçants, et jusqu'a 2 sur le banc, donc au maximum 12 joueurs par équipe. Sur la ligne nous retrouvons 2 ailliers de part et d'autre de l'avant centre. Et sur la ligne d'arrière nous retrouvons 2 pivots de part et autre de l'arrière centre.
+Lorsque nous voulons faire des équipes équlibré nous commencons généralement pas placé les arrière centre. C'est un poste important sur qui repose le jeux de l'équipe, donc ne nous ne pouvons pas mettre n'importe qui à ce poste. Nous pouvons l'arrière centre de 1M, de 2M et de 1F. Et certains joueurs sont polyvalent et peuvent aussi jouer à l'arrière centre pour permettre de faire 4 équipes comme nous sommes souvent nombreux à l'entraînement. 
+Ensuite nous plaçons les pivots, en mettant les meilleur pivots avec l'arrière le moins bon et inversement. Ainsi nous espérons trouver 4 demi équipe composé d'arrière à peu près équilibré. 
+Ensuite de même pour la ligne d'avant, nous commencon par définir les Avant centres. Sauf comme c'est un poste particulièrement fatiguant il y a généralement 2 joueurs qui peuvent à l'avant centre par équipe. 
+Ensuite nous plaçons les ailliers les moins bon avec les meilleur avant centre et inversement. 
+Car le but de l'entraînement est de faire progresser tout le monde, et ainsi les joueurs les moins bon seront entouré de joueur meilleur. Et les joueurs les meilleurs sont sensé avoir la mentalité le permettant de tiré le meilleur de chaque match tout en étant pédagogue envers les moins bon.
+De plus jusqu'a maintenant j'ai dis "meilleur", "plus fort", "moins bon" comme si le niveau d'un joueur pouvait être quantifié puis projeté sur un axe et ainsi pouvoir comparer tout le monde. Cependant les joueurs auront tous des qualité différentes. Quand on cherche à nommer et segmenter les domaines de compétence nous arrivons sur plusieurs critères : l'apnée, la technique, la tactique, la vision de jeux, la le palmage, régularité, progression. Tout ces critère sont difficile à mesurer. 
+- Apnée : Il y a plusieur chose à considérer : la durée des apnées, la durée de surface entre 2 apnées, le nombre d'apnée à la minute, le temps passer en apnée par minutes. Sachant que par exemple en ligne d'arrière il vaut mieux savoir faire de longue apnée quitte à respirer longtemps entre chaque, et sans trop palmer. Tandis qu'a l'avant c'est plus une répétition rapide d'apnée courte, avec plus de palmage.
+- Technique : plus simple à mesurer, c'est à quel point un joueur est habile, agile avec sa crosse pour manier le palet.
+- Tactique : Au sein du club nous avons un style de jeux, auquel nous nous uniformisons tous pour pouvoir jouer ensemble, car nous ne pouvons pas parler sous l'eau. Et donc c'est à quel point la tactique attendu est respecté, et connu. 
+- La vision de jeux : c'est lié à la tactique, mais aussi au jeux collectif. C'est le fait de prendre les bonnes décision pour éviter les adversaire tout en jouant avec ses coéquipiers. 
+- Le palmage : comprends la vitesse de pointe de palmage, mais aussi l'accélération ou départ arrêter. Ainsi que l'endurance, au fil du match. C'est donc directement lié au foncier.
+- La régularité : tout les critère si dessus dépendent eux même de pleins de facteurs, qui peuvent être : la qualité du sommeil des nuits précédents, l'alimentation, la charge d'effort des jours précédent, l'état d'esprit ou l'humeur. Qui font que certain joueurs pourront avoir un niveau changeant d'un entraînement à l'autre, où d'une semaine à l'autre ou d'un moi à l'autre. 
+- La progression : Généralement les joueurs les plus jeunes progresse plus vite, et à certain âge le niveau redescend. Certains stagne aussi. 
+- Pour tout ces critères l'expérience aide considérablement à progresser.
+Comme nous sommes souvent nombreux lors des entraînement, plus de 40, nous sommes souvent contraint de faire 4 équipes d'une 10aine de joueurs. Ce qui demande du temps et de la réflexion, et nous pose des problème quand des joueurs arrivent sans prévenir en avance alors que les équipes sont déjà faites, ou alors des joueurs qui sont inscrit dans les équipe mais qui ne se présente pas au entraînements. Nous visons donc à inventer un algorithme qui pourrait nous aider à générer des équipes équilibré très rapidement. Car plus les équipes sont équilibré, plus le match d'entraînement est sérré, plus les joueurs progressent.
+
+Il y a donc différentes proposition d'algo, qu'il faudra expliquer dans une fenêtre dédier dans les paramètres. Et les joueurs pourront donc remplir eux même leur liste de poste (Ar, Avc, A, P) par ordre de préférence, leur liste de poste sera visible sur leur fiche joueur et modifiable par les admins : 
+
+- option A : faire une liste des joueurs présent dans l'équipe club dans un ordre aléatoire, faire de même pour toutes les equipes club, concaténer ces liste dans cette ordre 1M, 1F, 2M, Junior, 3, 4, Cadet. Ce qui fait une grande liste avec tout les joueurs présent, groupé globalement par niveau. Ensuite on distribu les joueurs dans les equipe d'entraînement 1 à 1. On va préférer appelé les equipe d'entraînement A,B,C... au lieu de 1,2,3 pour éviter les confusion. 
+Je te donne une exemple : 1M : Adrien, Alex D, Antho, Antoine, Damien, Kaëlig, Léo G, Lucas D, Matteo M, Nico, Quentin
+1F : Audrey, Charlotte, Emilyne, Lounaé, Oceane B, Sarah, Sophie, Yvonne, Zahra
+2M : Arnaud, Gros Vincent, Lionel, Micro, Stéphan
+Junior : Loïc, Lucas A, Nathan, Yanis
+3 : Alex, Alex M, Antonin Ma., Madjid, Mattéo, Rémi, Valentin
+4 : Veronique 
+ce qui donne cette liste globale (au sein des equipe l'ordre est aléatoire) : Adrien, Alex D, Antho, Antoine, Damien, Kaëlig, Léo G, Lucas D, Matteo M, Nico, Quentin, Audrey, Charlotte, Emilyne, Lounaé, Oceane B, Sarah, Sophie, Yvonne, Zahra, Arnaud, Gros Vincent, Lionel, Micro, Stéphan, Loïc, Lucas A, Nathan, Yanis, Alex, Alex M, Antonin Ma., Madjid, Mattéo, Rémi, Valentin, Veronique.
+
+que l'on reparti ainsi, pour 4 equipe : 
+A : Adrien, Damien, Matteo M, Charlotte, Sarah, Arnaud, Stephan, Yanis, Madjid;
+B : Alex D, Kaëlig, Nico, Emilyne, Sophie, Gros Vincent, Loïc, Alex, Mattéo;
+C : Antho, Léo G, Quentin, Lounaé, Yvonne, Lionel, Lucas A, Alex M, Rémi; 
+D : Antoine, Lucas D, Audrey, Océane B, Zahra, Micro, Nathan, Antonin Ma., Valentin, Veronique;
+
+Ainsi si on attribu un numéro à chaque joueur dans la liste globale, numéro egalé à l'indice dans la liste. l'équipe A est celle ou i est congru à 1 modulo 4, la B congru à 2 modulo 4, la C à 3 modulo 4, et la D à 0 modulo 4.
+
+- Option B : un système de notation comprenant 4 critère chacun noté sur 5, puis la somme donne une note sur 20. Ensuite on essaie de générer des équipes ou les somme des notes des joueurs sont les plus proche possible.
+
+- Option C : Pur aléatoire.
+
+- Option D : L'idée est d'intégrer les postes des joueurs à l'option A. Pour cela il faut faire attention à ne pas se mélanger. Pour cela chaque joueur exprimera à quel poste il souhaite jouer, il pourront indiquer plusieurs postes, un poste unique et préférer, et plusieurs poste secondaire.
+On va les représenter ainsi : id_joueur : {poste_phare : ...; postes_secondaire : ...; equipe_club : ...} et pour les équipes d'entraînement on choisira : Equipe_A : {nb_joueurs : x; Ar : [id_joueur]; P : [id_joueur]; Avc : [id_joueur]; A : [id_joueur], nb_joueur} ou [] sont des listes pouvant contenir plusieurs id_joueur. Puis on va se baser sur le .csv pour savoir combien de joueur de chaque poste on peut avoir. On va considérer que les équipes d'entraînement seront classé dans une liste en nombre de joueur croissant. Donc dès qu'on ajoute un joueur à une équipe cela peut modifier l'ordre, ce qui compte c'est que la première équipe de la liste fasse partie de celle qui ont le moins de joueur à chaque instant. 
+Ensuite on va établir le premier critère qui est le nombre de joueur visé par équipe, pour k joueurs et n équipes demandé il y aura au moins la partie entière de k/n joueurs par équipe et le reste k%n sera réparti dans en ajoutant un joueur dans k%n équipes. Notons nb_A, nb_B ,nb_C... les nombre de joueurs visé par équipe. On aura une liste des joueurs présents à l'entrainement, qui sera enfaite une concaténation de 4 sous listes : Les joueurs ayant Arrière centre en poste phare, les joueurs ayant avant centre en poste phare, les joueurs ayant pivot en poste phare, les joueurs ayant ailier en poste phare. Dans chacun de ces sous liste l'ordre sera aléatoire.
+
+- 1 Ensuite on va commencer par ventiler les Arrière centre : On prends les n premier joueur de la liste pour avoir nos n arrière centre. Il se peut qu'il reste des joueurs dans la première sous liste. Si k/n ≥ 12 alors on va doubler tout les postes (d'après le csv) donc il y aura 2 arrières dans certaine équipe. Dans ce cas là on va piocher autant d'arrière en plus qu'il y a d'équipe à 12 joueurs ou plus. Ensuite s'il reste des joueurs dans la première sous liste recevant les arrière, on commence par considérer le 1er, on regarde ses postes secondaire, puis on l'injecte à la fin des sous liste correspondant à ses postes secondaire. Puis de même avec le second, et ainsi jusqu'a ce que la sous liste Arrière centre vide, alors on la supprime. Et notre liste intégrale ne comprends plus que 3 sous liste [[Avc][P][A]]. S'il n'y a pas n joueur ayant arrière en poste phare, on va chercher permis les joueurs restant qui ont arrière en poste secondaire, puis si on en a toujours pas assez les poste tertiaire. On arrête cette étape si et seulement si on a trouver suffisamment d'arrière centre pour toutes les équipes en se basant sur les valeurs du csv.
+
+- 2 Ensuite on va choisir les Avant centre. Pour tout j dans la liste des joueurs présent, on va les prendre dans l'ordre. On va leur trouver une équipe d'entraînement chacun leur tour. On commence par voir si on peut ajouter j dans une des équipes d'entraînement qui a le moins de joueurs. - Si j n'est pas issu de la même équipe club que l'arrière de cette équipe d'entraînement, alors on l'ajoute à l'équipe d'entraînement. - Si j est issu de la même équipe club que l'arrière de cette équipe d'entraînement, alors on essaie de l'ajouter à la prochaine équipe d'entraînement en se posant les mêmes conditions. - Si on à parcouru toute les équipes d'entrainement sans en trouver une possible, alors on ajoute j à la première équipe qu'on a tester.
+Et ainsi de suite jusqu'a ce que toute les équipes ait fait le plein d'avant centre, d'après le .csv. Si la sous liste Avant centre n'est pas vide alors on injecte les joueurs dans les autres sous liste selon leur poste secondaire, comme c'était le cas dans l'étape précédente. S'il n'y a pas n joueur ayant Avant centre en poste phare, on va chercher permis les joueurs restant qui ont Avant centre en poste secondaire, puis si on en a toujours pas assez les poste tertiaire. On arrête cette étape si et seulement si on a trouver suffisamment d'Avant centre pour toutes les équipes en se basant sur les valeurs du csv.
+
+- 3 Ensuite vient le tour des pivots. On a toujours notre liste de joueurs à placé et notre liste d'équipe d'entraînement. On va trié les équipe d'entraînement qui on encore besoin de pivots d'après le .csv, par nombre croissant de joueur, et eu sein des équipes qui ont le même nombre de joueur on va les ordonné par nombre croissant de joueur de l'équipe club de j. Ainsi on commencera par essayer de mettre j dans l'équipe d'entraînement qui le moins de joueur, et le moins de joueur issu de l'équipe club de j. On réordonne la liste des équipes d'entrainement à chaque nouveau j. S'il n'y a pas n joueur ayant pivot en poste phare, on va chercher permis les joueurs restant qui ont pivot en poste secondaire, puis si on en a toujours pas assez les poste tertiaire. On arrête cette étape si et seulement si on a trouver suffisamment de pivots pour toutes les équipes en se basant sur les valeurs du csv.
+
+- 4 Et il ne reste plus que les ailiers, il faut tous les placé dans les équipes. Pour cela on va faire comme pour les pivots. On arrête cette étape une fois que tout les joueurs sont placés.
+
+- Dans la ligne du tableau 8 joueurs : on peut aussi avoir 3 A et 2 Avc, j'ai mis à jour le csv.
+- Subtilité pour les cas ou ou une équipe à 5 ou 8 joueurs : dans le csv il y a deux cas de figure pour 5 joueurs et 2 pour 8 joueurs. Pour les deux on va vouloir prendre la solution qui satisfait le plus de personnes. C'est à dire la solution qui a le moins de personne ayant leur vœux 4, le moins de personnes ayant leur vœux 3, le moins de personne ayant leur vœux 2. 
+Si c'est pour 5 joueurs : On choisit d'abord l'arrière, puis l'avant centre conformément à l'algorithme. Ensuite on choisi les pivot, Et cette fois ci les cas de surplus et pénurie sont moins restrictif, car si on a que 2 pivots en tout, on en mets un dans chaque équipe et c'est bon. Si on en a 3 on en mets 2 dans une équipe qui nécessitera 2 ailier. Si on en a 4 il ne faudra que 1 ailier par équipe. Donc la pénurie sera si on a 0 ou 1 pivot. Et le surplus si on en a 5 ou plus.
+Si c'est pour 8 joueurs : On choisi l'arrière, puis les Avc avec pénurie pour 1 et 0, et surplus pour 4 et plus. Puis les pivots avec pénurie à 3 ou moins et surplus à 7 et plus. Et enfin les ailiers.
+
+Joueur : poste phare, poste secondaire, poste tertiaire, poste 4
+Adrien : Arrière, Avant centre, Pivot, ailier
+Alex D : Avant centre, Arrière centre, Pivot, Ailier
+Antho : Pivot, Arrière, Ailier, Avant centre
+Antoine : Ailier, Pivot, Avant center, Arrière
+Kaelig : Avant centre, Arrière centre, Pivot, ailier
+Léo G : Pivot, Arrière centre, Avant centre, Ailier
+Mini : Pivot, Arrière, Ailier, Avant centre
+Quentin : Ailier, Avant centre, pivot, Arrière
+Rachid : Ailier, Avant centre, pivot, arrière
+Charlotte : Ailier, avant centre, pivot, arrière
+Hawa : ailier,  pivot, arrière, avant centre
+Oceane B : Arrière, Pivot, Avant centre, ailier
+Sophie : Ailier, pivot, avant centre, arrière
+Yvonne : Ailier, avant centre, pivot, arrière
+Edgar : Pivot, arrière, ailier, avant centre
+Fabrice : Pivot, ailier, arrière, avant centre
+Gros Vincent : Arrière, pivot, Ailier, avant centre
+Ismaïl : Ailier, pivot, avant centre, arrière
+Lionel : Ailier, avant centre, pivot, arrière
+Loïc : Arrière, pivot, avant centre, ailier
+Lounaé : Ailier, Avant centre, pivot, arrière
+Micro : Pivot, ailier, avant centre, arrière centre
+Nathan : ailier, pivot, avant center, arrière centre
+Nico : Ailier, Avant centre, Arrière, pivot
+Lucas A : Avant centre, Ailier, Arrière, Pivot
+Alex M : Ailier, Avant centre, Pivot, Arrière
+Rémi : Ailier, Pivot, Avant centre, Arrière
+Karine : ailier, pivot, avant centre, arrière
+Veronique : Ailier, avant center, pivot, arrière
+Raphaëlle : Pivot, Ailier, Arrière, Avant centre
+Sarah : Avant centre, ailier, pivot, arrière
+Alex G : Ailier, Avant centre, pivot, Arrière
+Arnaud : Pivot, ailier, arrière centre, avant centre
+Lucas Dero : Ailier, Avant centre, pivot, Arrière
+Stephan : Ailier, Avant centre, pivot, arrière
+Turbo : Avant centre, ailier, Pivot, arrière
+Lucas J : Ailier, pivot, Avant centre, Arrière
+Yanis : Pivot, Arrière, Avant centre, ailier
+Antonin Ma : Pivot, Ailier, Arrière, Avant centre
+Madjid : Pivot, ailier, Arrière, avant centre
+Aurélien : Ailier, Pivot, avant centre, arrière centre
+Agathe : Ailier, Avant centre, pivot, arrière
+Alex J : Avant centre, Pivot, ailier, Arrière centre
+
+⬡ Option D — Postes & Niveaux (Algorithme 3-3 du CSV)
+Applique la matrice officielle du club en 4 étapes séquentielles :
+1. Arrière-centre (Ar) : sélectionne en priorité les joueurs ayant Ar en poste phare (puis 2e, 3e, 4e).
+2. Avant-centre (Avc) : sélectionne les Avc en évitant d'associer un Avc issu de la même équipe club que l'Arrière de l'équipe d'entraînement.
+3. Pivots (P) : répartit les pivots en minimisant le nombre de joueur issu de la même club au sein des équipes d'entraînements.
+4. Ailiers (A) : complète les équipes d'entraînement jusqu'à l'effectif cible, en minimisant le nombre de joueur issu de la même club au sein des équipes d'entraînements.

@@ -1,0 +1,13 @@
+
+> webapp@0.0.0 build
+> tsc -b && vite build
+
+src/components/EventDetailModal.tsx(1150,12): error TS17008: JSX element 'div' has no corresponding closing tag.
+src/components/EventDetailModal.tsx(1491,31): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+src/components/EventDetailModal.tsx(1491,33): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+src/components/EventDetailModal.tsx(1494,23): error TS1005: ',' expected.
+src/components/EventDetailModal.tsx(1497,18): error TS1005: '}' expected.
+src/components/EventDetailModal.tsx(1498,15): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+src/components/EventDetailModal.tsx(1498,17): error TS1381: Unexpected token. Did you mean `{'}'}` or `&rbrace;`?
+src/components/EventDetailModal.tsx(1774,13): error TS1005: ')' expected.
+src/components/EventDetailModal.tsx(2170,11): error TS1128: Declaration or statement expected.

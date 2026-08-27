@@ -1,0 +1,763 @@
+import React, { useState } from 'react';
+import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import type { EventData } from '../types';
+import { parseComment } from '../utils/commentUtils';
+import { getPlayerShortNamesMap } from '../utils/nameUtils';
+import { canViewVideo } from '../utils/videoVisibility';
+
+import { parseLocalDateTime } from '../utils/dateUtils';
+
+interface EventCardProps {
+  event: EventData;
+  onClick?: () => void;
+  viewMode?: 'detailed' | 'compact';
+}
+
+export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode = 'detailed' }) => {
+  const { data, updateRsvp } = useData();
+  const { user } = useAuth();
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
+  const presents = event.joueursPresents || [];
+  const absents = event.joueursAbsents || [];
+  const nonJoueurs = event.joueursNonJoueurs || [];
+  const guestPresents = (event.guestPlayers || []).filter(g => !nonJoueurs.includes(g.id));
+  const presentsCount = presents.length + guestPresents.length;
+  const parsedComment = parseComment(event.commentaire);
+
+  const shortNamesMap = getPlayerShortNamesMap(data.players);
+
+  const currentPlayerId = user?.playerId;
+  const isOwnPresent = currentPlayerId ? presents.includes(currentPlayerId) : false;
+  const isOwnAbsent = currentPlayerId ? absents.includes(currentPlayerId) : false;
+  const isOwnNotPlaying = currentPlayerId ? nonJoueurs.includes(currentPlayerId) : false;
+  const isOwnUnknown = !isOwnPresent && !isOwnAbsent && !isOwnNotPlaying;
+
+  const handleRsvpChange = (e: React.MouseEvent, status: 'present' | 'absent' | 'not_playing' | 'unknown') => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    updateRsvp(event.id, currentPlayerId, status, event.retard?.[currentPlayerId] || 0, event.departAnticipe?.[currentPlayerId]);
+  };
+
+  const handleRetardChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!currentPlayerId) return;
+    const val = parseInt(e.target.value, 10) || 0;
+    const currentStatus = isOwnNotPlaying ? 'not_playing' : isOwnAbsent ? 'absent' : isOwnPresent ? 'present' : 'unknown';
+    updateRsvp(event.id, currentPlayerId, currentStatus, val, event.departAnticipe?.[currentPlayerId]);
+  };
+
+  const handleDepartChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!currentPlayerId) return;
+    const val = e.target.value;
+    const currentStatus = isOwnNotPlaying ? 'not_playing' : isOwnAbsent ? 'absent' : isOwnPresent ? 'present' : 'unknown';
+    updateRsvp(event.id, currentPlayerId, currentStatus, event.retard?.[currentPlayerId] || 0, val);
+  };
+
+  const getTeamPriority = (teamName: string): number => {
+    const normalized = teamName.toLowerCase().trim();
+    if (normalized === '1m') return 0;
+    if (normalized === '1f') return 1;
+    if (normalized === '2m') return 2;
+    if (normalized === '3m') return 3;
+    if (normalized === '4 mixte' || normalized === '4m') return 4;
+    if (normalized === 'junior' || normalized === 'juniors') return 5;
+    if (normalized === 'cadet' || normalized === 'cadets') return 6;
+    if (normalized === 'minime' || normalized === 'minimes') return 7;
+    return 999;
+  };
+
+  const formatDepart = (time: string) => {
+    // Convert HH:MM to HHhMM, dropping leading zero on hour
+    const [h, m] = time.split(':');
+    return `${parseInt(h, 10)}h${m}`;
+  };
+
+  const getGroupedPlayers = (playerIds: string[]) => {
+    const groups: { [teamName: string]: { id: string; name: string; retard?: number; depart?: string }[] } = {};
+
+    playerIds.forEach(id => {
+      let displayName = shortNamesMap[id] || id;
+      let targetTeamName = "Sans équipe";
+
+      const guest = event.guestPlayers?.find(g => g.id === id);
+      if (guest) {
+        displayName = guest.name;
+        targetTeamName = "Invité(e)s";
+      } else {
+        const playerTeams = data.teams.filter(t => 
+          t.players?.includes(id) || t.coaches?.includes(id)
+        );
+
+        if (playerTeams.length > 0) {
+          const teamsAsPlayer = playerTeams.filter(t => t.players?.includes(id));
+          const candidateTeams = teamsAsPlayer.length > 0 ? teamsAsPlayer : playerTeams;
+          const sortedCandidateTeams = [...candidateTeams].sort((a, b) => {
+            return getTeamPriority(a.name) - getTeamPriority(b.name);
+          });
+          targetTeamName = sortedCandidateTeams[0].name;
+        }
+      }
+
+      const retard = event.retard?.[id];
+      const depart = event.departAnticipe?.[id];
+
+      if (!groups[targetTeamName]) {
+        groups[targetTeamName] = [];
+      }
+      groups[targetTeamName].push({ id, name: displayName, retard, depart });
+    });
+
+    // Sort players within each team alphabetically
+    Object.keys(groups).forEach(teamName => {
+      groups[teamName].sort((a, b) => a.name.localeCompare(b.name));
+    });
+
+    // Sort teams by priority order, keeping "Sans équipe" at the end
+    return Object.entries(groups).sort(([teamA], [teamB]) => {
+      if (teamA === "Invité(e)s") return 1;
+      if (teamB === "Invité(e)s") return -1;
+      if (teamA === "Sans équipe") return 1;
+      if (teamB === "Sans équipe") return -1;
+      
+      const scoreA = getTeamPriority(teamA);
+      const scoreB = getTeamPriority(teamB);
+      if (scoreA !== scoreB) {
+        return scoreA - scoreB;
+      }
+      return teamA.localeCompare(teamB);
+    });
+  };
+
+  const titleText = event.type + (event.categorie ? ` (${event.categorie})` : '');
+  const isCanceled = event.is_canceled === 1;
+
+  let teamsText = '';
+  if (event.scope === 'team' && event.team_id) {
+    const teamIds = event.team_id.split(',');
+    const teamNames = data.teams.filter(t => teamIds.includes(t.id_equipe)).map(t => t.name);
+    if (teamNames.length > 0) {
+      teamsText = teamNames.join(', ');
+    }
+  }
+
+  // Déterminer si l'événement est dans le futur
+  const isFuture = parseLocalDateTime(event.date, event.startTime).getTime() > Date.now();
+
+  // Formater la date en français
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    } catch {
+      return dateStr;
+    }
+  };
+
+  if (viewMode === 'compact') {
+    return (
+      <div 
+        className="event-card compact-card" 
+        onClick={onClick} 
+        style={{ 
+          cursor: onClick ? 'pointer' : 'default',
+          padding: '12px 16px',
+          borderRadius: '12px',
+          background: 'var(--list-bg)',
+          border: isCanceled ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid var(--surface-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          gap: '12px',
+          marginBottom: '8px',
+          transition: 'background 0.2s ease, border-color 0.2s ease',
+          opacity: isCanceled ? 0.6 : 1
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = 'var(--hover-bg)';
+          e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.5)' : 'var(--surface-border)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = 'var(--list-bg)';
+          e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.3)' : 'var(--surface-border)';
+        }}
+      >
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.85rem' }}>
+          <span style={{ fontWeight: 'bold', color: isCanceled ? '#ef4444' : 'var(--primary-color)' }}>
+            📅 {formatDate(event.date)}
+          </span>
+          <span style={{ color: 'var(--text-secondary)' }}>
+            ⏰ {event.startTime} - {event.endTime}
+            {event.effortDuration !== undefined && event.effortDuration !== null && (
+              <span style={{ marginLeft: '6px', fontSize: '0.75rem', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+                {event.effortDuration}m sport
+              </span>
+            )}
+          </span>
+          <span style={{ 
+            fontWeight: '600', 
+            color: isCanceled ? '#9ca3af' : 'var(--text-primary)',
+            textDecoration: isCanceled ? 'line-through' : 'none'
+          }}>
+            {titleText}
+            {teamsText && (
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginLeft: '6px', fontWeight: 'normal' }}>
+                ({teamsText})
+              </span>
+            )}
+          </span>
+          {event.lieu && (
+            <span style={{ color: 'var(--text-secondary)', textDecoration: isCanceled ? 'line-through' : 'none' }}>
+              📍 {event.lieu}
+            </span>
+          )}
+          {isCanceled && (
+            <span style={{ 
+              fontSize: '0.7rem', fontWeight: 'bold', background: 'rgba(239, 68, 68, 0.2)', 
+              color: '#ef4444', padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase' 
+            }}>
+              ❌ Annulé
+            </span>
+          )}
+        </div>
+
+        {isFuture && currentPlayerId && (
+          <div 
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
+              minWidth: '95px'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '6px', overflow: 'hidden', height: 'auto', background: 'var(--list-bg)' }}>
+              <button
+                type="button"
+                onClick={(e) => handleRsvpChange(e, 'present')}
+                style={{
+                  flex: 1, padding: '6px 12px', border: 'none',
+                  background: isOwnPresent ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
+                  color: isOwnPresent ? '#4ade80' : 'var(--text-secondary)',
+                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                  borderRight: '1px solid var(--surface-border)',
+                  whiteSpace: 'nowrap'
+                }}
+              >Présent</button>
+              <button
+                type="button"
+                onClick={(e) => handleRsvpChange(e, 'unknown')}
+                style={{
+                  flex: 1, padding: '6px 12px', border: 'none',
+                  background: isOwnUnknown ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                  color: isOwnUnknown ? '#60a5fa' : 'var(--text-secondary)',
+                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                  borderRight: '1px solid var(--surface-border)',
+                  whiteSpace: 'nowrap'
+                }}
+              >Jsp encore</button>
+              <button
+                type="button"
+                onClick={(e) => handleRsvpChange(e, 'absent')}
+                style={{
+                  flex: 1, padding: '6px 12px', border: 'none',
+                  background: isOwnAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
+                  color: isOwnAbsent ? '#f87171' : 'var(--text-secondary)',
+                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                  whiteSpace: 'nowrap'
+                }}
+              >Absent</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // VUE DÉTAILLÉE
+  return (
+    <div 
+      className="event-card detailed-card" 
+      onClick={onClick} 
+      style={{ 
+        cursor: onClick ? 'pointer' : 'default',
+        padding: '20px',
+        borderRadius: '16px',
+        background: 'var(--list-bg)',
+        border: isCanceled ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid var(--surface-border)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+        alignItems: 'stretch',
+        marginBottom: '16px',
+        transition: 'background 0.2s ease, border-color 0.2s ease',
+        opacity: isCanceled ? 0.6 : 1
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = 'var(--hover-bg)';
+        e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.6)' : 'var(--surface-border)';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = 'var(--list-bg)';
+        e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.4)' : 'var(--surface-border)';
+      }}
+    >
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', fontSize: '1rem' }}>
+          <span className="badge" style={{ background: isCanceled ? 'rgba(239, 68, 68, 0.15)' : 'var(--primary-color)', color: isCanceled ? '#ef4444' : '#fff', border: isCanceled ? '1px solid rgba(239, 68, 68, 0.3)' : 'none', fontWeight: 'bold' }}>
+            📅 {formatDate(event.date)}
+          </span>
+          <span style={{ color: 'var(--text-secondary)', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            ⏰ {event.startTime} - {event.endTime}
+            {event.effortDuration !== undefined && event.effortDuration !== null && (
+              <span style={{ fontSize: '0.8rem', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+                {event.effortDuration}m sport
+              </span>
+            )}
+          </span>
+          <h3 style={{ 
+            margin: 0, 
+            fontSize: '1.15rem', 
+            fontWeight: 'bold', 
+            color: isCanceled ? '#9ca3af' : 'var(--text-primary)',
+            textDecoration: isCanceled ? 'line-through' : 'none'
+          }}>
+            {titleText}
+            {teamsText && (
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginLeft: '8px', fontWeight: 'normal' }}>
+                ({teamsText})
+              </span>
+            )}
+          </h3>
+          {event.lieu && (
+            <span style={{ color: 'var(--text-secondary)', fontWeight: '500', textDecoration: isCanceled ? 'line-through' : 'none' }}>
+              📍 {event.lieu}
+            </span>
+          )}
+          {isCanceled && (
+            <span style={{ 
+              fontSize: '0.75rem', fontWeight: 'bold', background: '#ef4444', 
+              color: 'white', padding: '4px 8px', borderRadius: '6px', 
+              textTransform: 'uppercase', letterSpacing: '0.05em'
+            }}>
+              ❌ ANNULÉ
+            </span>
+          )}
+        </div>
+
+      {event.videoLink && canViewVideo(event, user, data.players) && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <a
+            href={event.videoLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Voir la vidéo"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 12px',
+              borderRadius: '8px',
+              background: 'rgba(255, 0, 0, 0.12)',
+              border: '1px solid rgba(255, 0, 0, 0.3)',
+              color: '#ff4444',
+              textDecoration: 'none',
+              fontSize: '0.82rem',
+              fontWeight: '600',
+              transition: 'background 0.15s, border-color 0.15s'
+            }}
+            onMouseEnter={(e) => {
+              (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255, 0, 0, 0.22)';
+            }}
+            onMouseLeave={(e) => {
+              (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255, 0, 0, 0.12)';
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+            </svg>
+          </a>
+        </div>
+      )}
+
+
+      {parsedComment.text && parsedComment.text.trim() && (
+        <div style={{ 
+          background: 'var(--list-bg)', 
+          padding: '10px 14px', 
+          borderRadius: '8px', 
+          border: '1px solid var(--surface-border)',
+          fontSize: '0.88rem', 
+          fontStyle: 'italic', 
+          color: 'var(--text-secondary)',
+          lineHeight: '1.4',
+          textDecoration: isCanceled ? 'line-through' : 'none'
+        }}>
+          📝 {parsedComment.text}
+        </div>
+      )}
+
+      {parsedComment.images && parsedComment.images.length > 0 && (
+        <div
+          style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', opacity: isCanceled ? 0.5 : 1 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {parsedComment.images.map((img, idx) => (
+            <img 
+              key={idx} 
+              src={img} 
+              alt={`Event comment image ${idx}`}
+              onClick={() => setLightboxImg(img)}
+              style={{
+                width: '60px',
+                height: '60px',
+                borderRadius: '8px',
+                objectFit: 'cover',
+                border: '1px solid var(--surface-border)',
+                cursor: 'zoom-in'
+              }}
+              title="Cliquer pour agrandir"
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Lightbox */}
+      {lightboxImg && (
+        <div
+          onClick={(e) => { e.stopPropagation(); setLightboxImg(null); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(0,0,0,0.88)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'zoom-out'
+          }}
+        >
+          <button
+            onClick={(e) => { e.stopPropagation(); setLightboxImg(null); }}
+            style={{
+              position: 'absolute',
+              top: '20px',
+              right: '24px',
+              background: 'var(--hover-bg)',
+              border: '1px solid var(--surface-border)',
+              color: 'var(--text-primary)',
+              borderRadius: '50%',
+              width: '40px',
+              height: '40px',
+              fontSize: '1.2rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >✕</button>
+          <img
+            src={lightboxImg}
+            alt="Aperçu"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '92vw',
+              maxHeight: '88vh',
+              borderRadius: '12px',
+              boxShadow: '0 8px 48px rgba(0,0,0,0.7)',
+              cursor: 'default',
+              objectFit: 'contain'
+            }}
+          />
+        </div>
+      )}
+
+      </div>
+
+      {isFuture && currentPlayerId && (
+        <div 
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            marginTop: '8px',
+            marginBottom: '4px'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* 1. Les 3 boutons principaux (Position fixe en haut du bloc RSVP, ne bougent jamais) */}
+          <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '6px', overflow: 'hidden', height: 'auto', background: 'var(--list-bg)' }}>
+            <button
+              type="button"
+              onClick={(e) => handleRsvpChange(e, 'present')}
+              style={{
+                flex: 1, padding: '7px 12px', border: 'none',
+                background: isOwnPresent ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
+                color: isOwnPresent ? '#4ade80' : 'var(--text-secondary)',
+                fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                borderRight: '1px solid var(--surface-border)',
+                whiteSpace: 'nowrap'
+              }}
+            >Présent</button>
+            <button
+              type="button"
+              onClick={(e) => handleRsvpChange(e, 'unknown')}
+              style={{
+                flex: 1, padding: '7px 12px', border: 'none',
+                background: isOwnUnknown ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                color: isOwnUnknown ? '#60a5fa' : 'var(--text-secondary)',
+                fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                borderRight: '1px solid var(--surface-border)',
+                whiteSpace: 'nowrap'
+              }}
+            >Jsp encore</button>
+            <button
+              type="button"
+              onClick={(e) => handleRsvpChange(e, 'absent')}
+              style={{
+                flex: 1, padding: '7px 12px', border: 'none',
+                background: isOwnAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
+                color: isOwnAbsent ? '#f87171' : 'var(--text-secondary)',
+                fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                whiteSpace: 'nowrap'
+              }}
+            >Absent</button>
+          </div>
+
+          {/* 2. Options Retard / Départ / Ne joue pas (Espace pré-réservé : n'altère pas la taille de la carte) */}
+          <div style={{ 
+            display: 'flex', 
+            gap: '14px', 
+            alignItems: 'center',
+            flexWrap: 'wrap', 
+            minHeight: '34px',
+            opacity: isOwnPresent ? 1 : 0,
+            visibility: isOwnPresent ? 'visible' : 'hidden',
+            pointerEvents: isOwnPresent ? 'auto' : 'none',
+            transition: 'opacity 0.18s ease',
+            paddingTop: '2px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Retard prévu :</span>
+              <input
+                type="number"
+                min="0"
+                placeholder="0"
+                value={event.retard?.[currentPlayerId] || ''}
+                onChange={handleRetardChange}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: '54px',
+                  padding: '4px 6px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--surface-border)',
+                  background: 'var(--input-bg)',
+                  color: 'var(--text-primary)',
+                  margin: 0,
+                  fontSize: '0.8rem'
+                }}
+              />
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>min</span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Départ :</span>
+              <input
+                type="time"
+                value={event.departAnticipe?.[currentPlayerId] || event.endTime}
+                onChange={handleDepartChange}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: '90px',
+                  padding: '4px 6px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--surface-border)',
+                  background: 'var(--input-bg)',
+                  color: 'var(--text-primary)',
+                  margin: 0,
+                  fontSize: '0.8rem'
+                }}
+              />
+            </div>
+            
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer', margin: 0, touchAction: 'manipulation' }}>
+              <input 
+                type="checkbox"
+                checked={isOwnNotPlaying}
+                onChange={(e) => {
+                  e.stopPropagation();
+                  const newStatus = e.target.checked ? 'not_playing' : 'present';
+                  updateRsvp(event.id, currentPlayerId, newStatus, event.retard?.[currentPlayerId] || 0, event.departAnticipe?.[currentPlayerId]);
+                }}
+                style={{ margin: 0 }}
+              />
+              Ne joue pas
+            </label>
+          </div>
+        </div>
+      )}
+
+      <div style={{ borderTop: '1px solid var(--surface-border)', paddingTop: '12px', marginTop: '4px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+          <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+            {isFuture ? "📅 Réponses :" : "👥 Personnes présentes :"}
+          </strong>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <span className="badge" style={{ background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)' }}>
+              {presentsCount} présent{presentsCount > 1 ? 's' : ''}
+            </span>
+            {nonJoueurs.length > 0 && (
+              <span className="badge" style={{ background: 'var(--badge-purple-bg)', color: 'var(--badge-purple-text)' }}>
+                {nonJoueurs.length} ne joue{nonJoueurs.length > 1 ? 'nt' : ''} pas
+              </span>
+            )}
+            {isFuture && (
+              <span className="badge" style={{ background: absents.length > 0 ? 'var(--badge-red-bg)' : 'var(--badge-gray-bg)', color: absents.length > 0 ? 'var(--badge-red-text)' : 'var(--badge-gray-text)' }}>
+                {absents.length} absent{absents.length > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {presentsCount > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: (isFuture && absents.length > 0) ? '12px' : '0' }}>
+            {getGroupedPlayers([...presents, ...guestPresents.map(g => g.id)]).map(([teamName, playersList]) => (
+              <div 
+                key={teamName} 
+                style={{ 
+                  display: 'flex', 
+                  flexWrap: 'wrap', 
+                  alignItems: 'center', 
+                  gap: '6px', 
+                  fontSize: '0.85rem' 
+                }}
+              >
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
+                  {teamName} :
+                </span>
+                {playersList.map(p => {
+                  const hasRetard = p.retard && p.retard > 0;
+                  const hasDepart = p.depart && p.depart !== event.endTime;
+                  const hasExtra = hasRetard || hasDepart;
+                  return (
+                    <span 
+                      key={p.id} 
+                      className="badge" 
+                      style={{ 
+                        background: hasExtra ? 'var(--badge-yellow-bg-light)' : 'var(--badge-green-bg-light)', 
+                        color: hasExtra ? 'var(--badge-yellow-text)' : 'var(--badge-green-text)',
+                        borderColor: hasExtra ? 'var(--badge-yellow-border)' : 'var(--badge-green-border)',
+                        fontSize: '0.8rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '3px'
+                      }}
+                    >
+                      {hasRetard && (
+                        <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{p.retard}'</span>
+                      )}
+                      <span>{p.name}</span>
+                      {hasDepart && (
+                        <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{formatDepart(p.depart!)}</span>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {nonJoueurs.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderTop: presentsCount > 0 ? '1px dashed var(--surface-border)' : 'none', paddingTop: presentsCount > 0 ? '8px' : '0', marginBottom: (isFuture && absents.length > 0) ? '12px' : '0' }}>
+            {getGroupedPlayers(nonJoueurs).map(([teamName, playersList]) => (
+              <div 
+                key={teamName} 
+                style={{ 
+                  display: 'flex', 
+                  flexWrap: 'wrap', 
+                  alignItems: 'center', 
+                  gap: '6px', 
+                  fontSize: '0.85rem' 
+                }}
+              >
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
+                  {teamName} (ne jouent pas) :
+                </span>
+                {playersList.map(p => {
+                  const hasRetard = p.retard && p.retard > 0;
+                  const hasDepart = p.depart && p.depart !== event.endTime;
+                  return (
+                    <span 
+                      key={p.id} 
+                      className="badge" 
+                      style={{ 
+                        background: 'var(--badge-purple-bg-light)', 
+                        color: 'var(--badge-purple-text)',
+                        borderColor: 'var(--badge-purple-border)',
+                        fontSize: '0.8rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '3px'
+                      }}
+                    >
+                      {hasRetard && (
+                        <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{p.retard}'</span>
+                      )}
+                      <span>{p.name}</span>
+                      {hasDepart && (
+                        <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{formatDepart(p.depart!)}</span>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isFuture && absents.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderTop: presentsCount > 0 ? '1px dashed var(--surface-border)' : 'none', paddingTop: presentsCount > 0 ? '8px' : '0' }}>
+            {getGroupedPlayers(absents).map(([teamName, playersList]) => (
+              <div 
+                key={teamName} 
+                style={{ 
+                  display: 'flex', 
+                  flexWrap: 'wrap', 
+                  alignItems: 'center', 
+                  gap: '6px', 
+                  fontSize: '0.85rem' 
+                }}
+              >
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
+                  {teamName} (absents) :
+                </span>
+                {playersList.map(p => (
+                  <span 
+                    key={p.id} 
+                    className="badge" 
+                    style={{ 
+                      background: 'var(--badge-red-bg-light)', 
+                      color: 'var(--badge-red-text)',
+                      borderColor: 'var(--badge-red-border)',
+                      fontSize: '0.8rem'
+                    }}
+                  >
+                    {p.name}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {presentsCount === 0 && (!isFuture || absents.length === 0) && (
+          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+            Aucun participant enregistré.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};

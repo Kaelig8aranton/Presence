@@ -1,0 +1,951 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, ArrowLeft } from 'lucide-react';
+import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
+import type { TeamData } from '../types';
+import { getPlayerShortNamesMap } from '../utils/nameUtils';
+import { TacticalHexagonView } from '../components/TacticalHexagonView';
+import { OnlineBadge } from '../components/OnlineBadge';
+
+export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = true }) => {
+  const { data, addTeam, updateTeam, deleteTeam, updatePlayer } = useData();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const shortNamesMap = getPlayerShortNamesMap(data.players);
+  
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [range, setRange] = useState<'week' | 'month' | 'season'>('week');
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [selectedPlayerForPos, setSelectedPlayerForPos] = useState<string | null>(null);
+  
+  // États du formulaire
+  const [teamName, setTeamName] = useState('');
+  const [teamPlayers, setTeamPlayers] = useState<string[]>([]); // Array of player IDs (3 digits)
+  const [teamCoaches, setTeamCoaches] = useState<string[]>([]); // Array of player IDs (3 digits)
+  const teamPlayersRef = useRef<string[]>([]);
+  const teamCoachesRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    teamPlayersRef.current = teamPlayers;
+  }, [teamPlayers]);
+
+  useEffect(() => {
+    teamCoachesRef.current = teamCoaches;
+  }, [teamCoaches]);
+
+  // État du tooltip graphique
+  const [hoveredBarKey, setHoveredBarKey] = useState<string | null>(null);
+  const chartContainerRef = useRef<HTMLDivElement>(null);
+
+  // Tri de l'équipe et ordre personnalisé
+  const [teamSortOrder, setTeamSortOrder] = useState<'alpha' | 'players' | 'attendance' | 'sportTime' | 'custom'>('alpha');
+  const [customTeamOrder, setCustomTeamOrder] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('custom_team_order');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem('custom_team_order', JSON.stringify(customTeamOrder));
+  }, [customTeamOrder]);
+
+  // Synchronisation avec les query params (ex: ?id=teamId)
+  useEffect(() => {
+    const id = searchParams.get('id');
+    if (id) {
+      const exists = data.teams.some(t => t.id_equipe === id);
+      if (exists) {
+        setSelectedTeamId(id);
+        return;
+      }
+    }
+    setSelectedTeamId(null);
+  }, [searchParams, data.teams]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Scroll to top when becoming active
+  useEffect(() => {
+    if (isActiveView && rootRef.current) {
+      const parent = rootRef.current.parentElement;
+      if (parent) {
+        parent.scrollTo({ top: 0 });
+      }
+    }
+  }, [isActiveView]);
+
+  const handleBack = () => {
+    setSearchParams({});
+    sessionStorage.removeItem('lastSelectedTeamId');
+    setSelectedTeamId(null);
+  };
+
+  const handleSelectTeam = (id: string) => {
+    setSearchParams({ id });
+    sessionStorage.setItem('lastSelectedTeamId', id);
+    setSelectedTeamId(id);
+  };
+
+  const handleOpenCreate = () => {
+    setEditingTeamId(null);
+    setTeamName('');
+    setTeamPlayers([]);
+    setTeamCoaches([]);
+    setShowFormModal(true);
+  };
+
+  const handleOpenEdit = (team: TeamData) => {
+    setEditingTeamId(team.id_equipe);
+    setTeamName(team.name);
+    setTeamPlayers(team.players || []);
+    setTeamCoaches(team.coaches || []);
+    setShowFormModal(true);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamName.trim()) return;
+
+    const id_equipe = editingTeamId || 'tm_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+    const newTeam: TeamData = {
+      id_equipe,
+      name: teamName.trim(),
+      players: teamPlayers,
+      coaches: teamCoaches
+    };
+
+    if (editingTeamId) {
+      updateTeam(newTeam);
+    } else {
+      addTeam(newTeam);
+    }
+
+    setShowFormModal(false);
+  };
+
+  const autoSaveTeam = (updatedFields: Partial<TeamData>) => {
+    if (!editingTeamId) return;
+    const original = data.teams.find(t => t.id_equipe === editingTeamId);
+    if (!original) return;
+    updateTeam({
+      ...original,
+      ...updatedFields
+    });
+  };
+
+  const handleDelete = () => {
+    if (editingTeamId && window.confirm("Supprimer cette équipe ? Elle sera placée dans la corbeille.")) {
+      deleteTeam(editingTeamId);
+      setShowFormModal(false);
+      handleBack();
+    }
+  };
+
+  const handlePlayerCheckboxChange = (playerId: string, checked: boolean) => {
+    let nextPlayers;
+    if (checked) {
+      nextPlayers = Array.from(new Set([...teamPlayersRef.current, playerId]));
+    } else {
+      nextPlayers = teamPlayersRef.current.filter(id => id !== playerId);
+    }
+    teamPlayersRef.current = nextPlayers;
+    setTeamPlayers(nextPlayers);
+    autoSaveTeam({ players: nextPlayers });
+  };
+
+  const handleCoachCheckboxChange = (playerId: string, checked: boolean) => {
+    let nextCoaches;
+    if (checked) {
+      nextCoaches = Array.from(new Set([...teamCoachesRef.current, playerId]));
+    } else {
+      nextCoaches = teamCoachesRef.current.filter(id => id !== playerId);
+    }
+    teamCoachesRef.current = nextCoaches;
+    setTeamCoaches(nextCoaches);
+    autoSaveTeam({ coaches: nextCoaches });
+  };
+
+  const todayDateObj = new Date();
+  const currentSeasonStr = `${todayDateObj.getFullYear()}-${String(todayDateObj.getMonth() + 1).padStart(2, '0')}-${String(todayDateObj.getDate()).padStart(2, '0')}`;
+  const currentSeason = getSeasonFromDate(currentSeasonStr);
+
+  const getTeamSeasonAttendance = (team: TeamData) => {
+    const playerIds = Array.from(new Set([
+      ...(team.players || []),
+      ...(team.coaches || [])
+    ])).filter(Boolean);
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    let count = 0;
+    data.events.forEach(ev => {
+      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
+        playerIds.forEach(pid => {
+          if (ev.joueursPresents?.includes(pid)) {
+            count++;
+          }
+        });
+      }
+    });
+    return count;
+  };
+
+  const getTeamSeasonSportTime = (team: TeamData) => {
+    const playerIds = Array.from(new Set([
+      ...(team.players || []),
+      ...(team.coaches || [])
+    ])).filter(Boolean);
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    
+    let totalMins = 0;
+    data.events.forEach(ev => {
+      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
+        playerIds.forEach(pid => {
+          if (ev.joueursPresents?.includes(pid)) {
+            const eventMins = getDurationMinutes(ev.startTime, ev.endTime);
+            const departureTime = ev.departAnticipe?.[pid];
+            const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+            if (ev.type === 'Tournois' || ev.type === 'championnat') {
+              const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
+              const sportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
+              totalMins += Math.max(0, sportMins - missedMins);
+            } else {
+              totalMins += Math.max(0, eventMins - missedMins);
+            }
+          }
+        });
+      }
+    });
+    return totalMins;
+  };
+
+  const moveTeam = (teamId: string, direction: 'up' | 'down', currentList: TeamData[]) => {
+    const orderedIds = currentList.map(t => t.id_equipe);
+    const index = orderedIds.indexOf(teamId);
+    if (index === -1) return;
+    
+    if (direction === 'up' && index > 0) {
+      const temp = orderedIds[index];
+      orderedIds[index] = orderedIds[index - 1];
+      orderedIds[index - 1] = temp;
+    } else if (direction === 'down' && index < orderedIds.length - 1) {
+      const temp = orderedIds[index];
+      orderedIds[index] = orderedIds[index + 1];
+      orderedIds[index + 1] = temp;
+    }
+    setCustomTeamOrder(orderedIds);
+  };
+
+  // Liste globale triée par les options de tri
+  const sortedTeams = [...data.teams].sort((a, b) => {
+    if (teamSortOrder === 'alpha') {
+      return a.name.localeCompare(b.name);
+    } else if (teamSortOrder === 'players') {
+      return (b.players?.length || 0) - (a.players?.length || 0);
+    } else if (teamSortOrder === 'attendance') {
+      return getTeamSeasonAttendance(b) - getTeamSeasonAttendance(a);
+    } else if (teamSortOrder === 'sportTime') {
+      return getTeamSeasonSportTime(b) - getTeamSeasonSportTime(a);
+    } else if (teamSortOrder === 'custom') {
+      const indexA = customTeamOrder.indexOf(a.id_equipe);
+      const indexB = customTeamOrder.indexOf(b.id_equipe);
+      if (indexA === -1 && indexB === -1) return a.name.localeCompare(b.name);
+      if (indexA === -1) return 1;
+      if (indexB === -1) return -1;
+      return indexA - indexB;
+    }
+    return 0;
+  });
+  
+  // Si une équipe est sélectionnée, on calcule ses stats
+  const activeTeam = data.teams.find(t => t.id_equipe === selectedTeamId);
+  
+  // Range statistics (cumulative for all players in team)
+  let presencesRange = 0;
+  let sportClubRange = 0;
+  let sportPersoRange = 0;
+  let retardRange = 0;
+  let personalRange = 0;
+  let togetherRange = 0; // Nombre d'événements où tous les joueurs présents de l'équipe club ont joué ensemble
+
+
+  
+  const playerIdsInActiveTeam = activeTeam
+    ? Array.from(new Set([
+        ...(activeTeam.players || []),
+        ...(activeTeam.coaches || [])
+      ])).filter(Boolean)
+    : [];
+
+  // Initialize dynamic chart bars
+  interface ChartBar {
+    key: string;
+    label: string;
+    count: number;
+    mins: number;
+  }
+  const chartBars: ChartBar[] = [];
+
+  let filterStartDateStr = '';
+  const today = new Date();
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  if (activeTeam) {
+    // Calculer la date de début pour le filtrage des 5 vignettes
+    if (range === 'week') {
+      const d = new Date(today);
+      d.setDate(d.getDate() - 7);
+      filterStartDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    } else if (range === 'month') {
+      const d = new Date(today);
+      d.setDate(d.getDate() - 30);
+      filterStartDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    } else if (range === 'season') {
+      const currentSeason = getSeasonFromDate(todayStr);
+      const startYear = parseInt(currentSeason.split('-')[0], 10);
+      filterStartDateStr = `${startYear}-09-01`;
+    }
+
+    // Find the first event date to establish the start of history
+    const sortedEventDates = data.events
+      .map(ev => ev.date)
+      .filter(d => d && d <= todayStr)
+      .sort();
+    const firstDateStr = sortedEventDates[0] || todayStr;
+
+    // Generate dynamic chart bars in reverse-chronological order based on scale
+    if (range === 'week') {
+      let currentMonday = getStartOfWeek(parseLocalDate(todayStr));
+      const limitMonday = getStartOfWeek(parseLocalDate(firstDateStr));
+      if (!isNaN(currentMonday.getTime()) && !isNaN(limitMonday.getTime())) {
+        let safety = 0;
+        while (currentMonday >= limitMonday && safety < 1000) {
+          safety++;
+          const y = currentMonday.getFullYear();
+          const m = String(currentMonday.getMonth() + 1).padStart(2, '0');
+          const d = String(currentMonday.getDate()).padStart(2, '0');
+          const key = `${y}-${m}-${d}`;
+          const weekNum = getWeekNumber(currentMonday);
+          const label = `Sem. ${weekNum} (${String(y).slice(-2)})`;
+          chartBars.push({ key, label, count: 0, mins: 0 });
+          currentMonday.setDate(currentMonday.getDate() - 7);
+        }
+      }
+    } else if (range === 'month') {
+      let currentMonthDate = new Date(parseLocalDate(todayStr).getFullYear(), parseLocalDate(todayStr).getMonth(), 1);
+      const limitMonthDate = new Date(parseLocalDate(firstDateStr).getFullYear(), parseLocalDate(firstDateStr).getMonth(), 1);
+      if (!isNaN(currentMonthDate.getTime()) && !isNaN(limitMonthDate.getTime())) {
+        let safety = 0;
+        while (currentMonthDate >= limitMonthDate && safety < 500) {
+          safety++;
+          const y = currentMonthDate.getFullYear();
+          const m = currentMonthDate.getMonth();
+          const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+          const monthNames = ['Janv', 'Fév', 'Mars', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sept', 'Oct', 'Nov', 'Déc'];
+          const label = `${monthNames[m]} ${String(y).slice(-2)}`;
+          chartBars.push({ key, label, count: 0, mins: 0 });
+          currentMonthDate.setMonth(currentMonthDate.getMonth() - 1);
+        }
+      }
+    } else if (range === 'season') {
+      const currentSeason = getSeasonFromDate(todayStr);
+      const firstSeason = getSeasonFromDate(firstDateStr);
+      if (currentSeason && firstSeason) {
+        const [startYearCurrent] = currentSeason.split('-').map(Number);
+        const [startYearFirst] = firstSeason.split('-').map(Number);
+        if (!isNaN(startYearCurrent) && !isNaN(startYearFirst)) {
+          for (let y = startYearCurrent; y >= startYearFirst; y--) {
+            const seasonKey = `${y}-${y + 1}`;
+            chartBars.push({ key: seasonKey, label: seasonKey, count: 0, mins: 0 });
+          }
+        }
+      }
+    }
+
+    data.events.forEach(ev => {
+      if (!ev.date || ev.date > todayStr) return;
+
+      const evDate = parseLocalDate(ev.date);
+      if (isNaN(evDate.getTime())) return;
+
+      // --- Calcul stat "Entraînés ensemble" (filtré par période) ---
+      if (
+        ev.date >= filterStartDateStr &&
+        ev.trainingTeams &&
+        ev.trainingTeams.length > 0
+      ) {
+        // Joueurs de l'équipe club (joueurs et coachs) qui étaient présents ET jouaient
+        const clubPlayersPresent = playerIdsInActiveTeam.filter(
+          pid =>
+            (ev.joueursPresents || []).includes(pid) &&
+            !(ev.joueursNonJoueurs || []).includes(pid)
+        );
+        if (clubPlayersPresent.length > 0) {
+          // Normaliser trainingTeams (peut contenir des strings ou des objets {id, position})
+          const normalizedGroups: string[][] = (ev.trainingTeams as any[]).map(group =>
+            group.map((item: any) => (typeof item === 'string' ? item : item.id))
+          );
+          // Vérifier si TOUS les joueurs présents sont dans le MÊME groupe
+          const foundGroupIndex = normalizedGroups.findIndex(group =>
+            clubPlayersPresent.every(pid => group.includes(pid))
+          );
+          if (foundGroupIndex !== -1) {
+            togetherRange++;
+          }
+        }
+      }
+
+      // Sommer le temps pour chaque joueur présent de l'équipe
+      playerIdsInActiveTeam.forEach(pid => {
+        if (ev.joueursPresents?.includes(pid)) {
+
+
+          // Calculer les durées de cet événement
+          const totalMins = getDurationMinutes(ev.startTime, ev.endTime);
+          const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
+          
+          let sportMins = totalMins;
+
+          if (isMatchBased) {
+            // Sommer les durées de matchs réels
+            const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
+            sportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
+          }
+
+          const departureTime = ev.departAnticipe?.[pid];
+          const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+          const isTeamScope = ev.scope === 'team';
+          
+          const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
+          const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, sportMins - missedMins);
+
+          // 1. Accumulate statistics ONLY if within the selected period range
+          if (ev.date >= filterStartDateStr) {
+            presencesRange++;
+            personalRange += Math.max(0, totalMins - missedMins);
+            if (isTeamScope) {
+              sportPersoRange += adjustedSportMins;
+            } else {
+              sportClubRange += adjustedSportMins;
+            }
+            retardRange += ev.retard?.[pid] || 0;
+          }
+
+          // 2. Accumulate chart bars depending on the range scale
+          if (range === 'week') {
+            const evMonday = getStartOfWeek(evDate);
+            const y = evMonday.getFullYear();
+            const m = String(evMonday.getMonth() + 1).padStart(2, '0');
+            const d = String(evMonday.getDate()).padStart(2, '0');
+            const keyVal = `${y}-${m}-${d}`;
+            const bar = chartBars.find(b => b.key === keyVal);
+            if (bar) {
+              bar.count++;
+              bar.mins += adjustedSportMins;
+            }
+          } else if (range === 'month') {
+            const keyVal = `${evDate.getFullYear()}-${String(evDate.getMonth() + 1).padStart(2, '0')}`;
+            const bar = chartBars.find(b => b.key === keyVal);
+            if (bar) {
+              bar.count++;
+              bar.mins += adjustedSportMins;
+            }
+          } else if (range === 'season') {
+            const keyVal = getSeasonFromDate(ev.date);
+            const bar = chartBars.find(b => b.key === keyVal);
+            if (bar) {
+              bar.count++;
+              bar.mins += adjustedSportMins;
+            }
+          }
+        }
+      });
+    });
+  }
+
+
+
+  const handlePositionClick = (pos: string) => {
+    if (!selectedPlayerForPos || !activeTeam) return;
+    const player = data.players.find(p => p.id === selectedPlayerForPos);
+    if (!player) return;
+    
+    const currentPositions = player.postes_competition_par_equipe || {};
+    const updatedPositions = { ...currentPositions, [activeTeam.id_equipe]: pos };
+    
+    updatePlayer({ ...player, postes_competition_par_equipe: updatedPositions });
+    setSelectedPlayerForPos(null);
+  };
+
+  let teamPositionsMap: Record<string, string> = {};
+  if (activeTeam) {
+    (activeTeam.players || []).forEach(pid => {
+      const p = data.players.find(pl => pl.id === pid);
+      if (p) {
+        teamPositionsMap[pid] = p.postes_competition_par_equipe?.[activeTeam.id_equipe] || 'Unknown';
+      }
+    });
+  }
+
+  return (
+    <div className="tab active" ref={rootRef}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '16px' }}>
+        <h2 style={{ margin: 0 }}>Équipes</h2>
+        <OnlineBadge />
+      </div>
+
+      {activeTeam ? (
+        // --- VUE DÉTAILLÉE ---
+        <div className="event-card active-detail">
+          <button onClick={handleBack} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', background: 'var(--list-bg)', color: 'var(--text-primary)', border: '1px solid var(--surface-border)' }}>
+            <ArrowLeft size={16} /> Retour
+          </button>
+
+          <h3 style={{ fontSize: '1.5rem', marginBottom: '16px' }}>{activeTeam.name}</h3>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', marginBottom: '16px', alignItems: 'start' }}>
+            <div style={{ flex: 1 }}>
+              <strong>Coachs affectés :</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                {activeTeam.coaches && activeTeam.coaches.length > 0 ? (
+                  activeTeam.coaches.map(cid => {
+
+
+                    const c = data.players.find(pl => pl.id === cid);
+                    if (!c) return null;
+                    return (
+                      <span 
+                        key={cid} 
+                        onClick={user ? () => navigate(`/players?id=${cid}`) : undefined}
+                        className="badge"
+                        style={{ cursor: user ? 'pointer' : 'default', textDecoration: user ? 'underline' : 'none', background: 'rgba(139, 92, 246, 0.15)', color: '#a78bfa' }}
+                      >
+                        {shortNamesMap[cid] || `${c.firstName} ${c.lastName || ''}`}
+                      </span>
+                    );
+                  })
+                ) : (
+                  <span className="text-secondary" style={{ fontSize: '0.9rem' }}>Aucun coach affecté.</span>
+                )}
+              </div>
+            </div>
+
+            <div style={{ flex: 2, minWidth: '300px' }}>
+              <strong>Postes de l'équipe :</strong>
+              <div style={{ marginTop: '8px', borderRadius: '12px', overflow: 'hidden' }}>
+                <TacticalHexagonView 
+                  group={activeTeam.players || []}
+                  trainingPositions={teamPositionsMap}
+                  data={data}
+                  guestPlayers={[]}
+                  departAnticipes={{}}
+                  isActuallyEarlyDeparture={() => false}
+                  color={{ header: '#3b82f6' }}
+                  selectedSwapPlayerId={selectedPlayerForPos}
+                  swappingPlayerIds={[]}
+                  userRole={user?.role}
+                  onPlayerClick={(pid) => setSelectedPlayerForPos(selectedPlayerForPos === pid ? null : pid)}
+                  onPositionClick={handlePositionClick}
+                  shortNamesMap={shortNamesMap}
+                />
+              </div>
+            </div>
+
+            <div style={{ flex: 1 }}>
+              <strong>Joueurs affectés :</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                {activeTeam.players && activeTeam.players.length > 0 ? (
+                  activeTeam.players.map(pid => {
+                    const p = data.players.find(pl => pl.id === pid);
+                    if (!p) return null;
+                    return (
+                      <span 
+                        key={pid} 
+                        onClick={user ? () => navigate(`/players?id=${pid}&from=${activeTeam.id_equipe}`) : undefined}
+                        className="badge"
+                        style={{ cursor: user ? 'pointer' : 'default', textDecoration: user ? 'underline' : 'none', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}
+                      >
+                        {shortNamesMap[pid] || `${p.firstName} ${p.lastName || ''}`}
+                      </span>
+                    );
+                  })
+                ) : (
+                  <span className="text-secondary" style={{ fontSize: '0.9rem' }}>Aucun joueur dans cette équipe.</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Sélecteur de période pour les statistiques */}
+          <div style={{ 
+            display: 'inline-flex', 
+            background: 'var(--list-bg)', 
+            padding: '4px', 
+            borderRadius: '8px', 
+            border: '1px solid var(--surface-border)',
+            marginTop: '24px',
+            marginBottom: '16px',
+            gap: '2px'
+          }}>
+            {(['week', 'month', 'season'] as const).map((r) => {
+              const label = r === 'week' ? 'Semaine' : r === 'month' ? 'Mois' : 'Saison';
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRange(r)}
+                  style={{
+                    background: range === r ? 'var(--primary-color)' : 'transparent',
+                    color: 'var(--text-primary)',
+                    border: 'none',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '600',
+                    transition: 'all 0.2s ease',
+                    margin: 0
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="stats-container" style={{ marginBottom: '24px' }}>
+            <div className="stat-box">
+              <div className="stat-value">{presencesRange}</div>
+              <div className="stat-label">Présences cumulées</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportClubRange)}</div>
+              <div className="stat-label">Sport Club</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportPersoRange)}</div>
+              <div className="stat-label">Sport Perso</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-value">{retardRange > 0 ? `${retardRange} min` : '0 min'}</div>
+              <div className="stat-label">Retard accumulé</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(personalRange)}</div>
+              <div className="stat-label">Investissement perso</div>
+            </div>
+            <div
+              className="stat-box"
+              title="Nombre d'événements où tous les joueurs présents de cette équipe club ont joué dans le même groupe d'entraînement (sur la période sélectionnée)"
+              style={{ borderColor: 'rgba(139, 92, 246, 0.4)', background: 'rgba(139, 92, 246, 0.06)' }}
+            >
+              <div className="stat-value" style={{ color: '#c4b5fd' }}>{togetherRange}</div>
+              <div className="stat-label">🛡️ Entraînés ensemble</div>
+            </div>
+          </div>
+          {filterStartDateStr <= '2026-08-31' && todayStr >= '2025-09-01' && (
+            <div style={{ fontSize: '0.85rem', fontStyle: 'italic', color: 'var(--text-secondary)', marginTop: '-8px', marginBottom: '24px', lineHeight: '1.4' }}>
+              Les données pour la saison 2025-2026 ne sont pas fidèles, le site était encore en version beta. Normalement il sera prêt pour la saison 2026-2027.
+            </div>
+          )}
+
+          {/* Graphique hebdomadaire/mensuel/saison SVG */}
+          <div style={{ marginBottom: '24px' }}>
+            <strong style={{ display: 'block', marginBottom: '12px' }}>
+              {range === 'week' 
+                ? 'Présences sportives par semaine (historique global) :' 
+                : range === 'month' 
+                  ? 'Présences sportives par mois (historique global) :' 
+                  : 'Présences sportives par saison (historique global) :'}
+            </strong>
+            {chartBars.length === 0 ? (
+              <p className="text-secondary" style={{ fontSize: '0.9rem' }}>Aucune donnée disponible.</p>
+) : (
+              <div 
+                ref={chartContainerRef}
+                style={{ width: '100%', background: 'var(--list-bg)', padding: '16px', borderRadius: '12px', border: '1px solid var(--surface-border)', position: 'relative' }}
+              >
+                {(() => {
+                  const maxCount = Math.max(...chartBars.map(b => b.count), 1);
+                  const H = 60; // Max bar height
+                  return (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px 12px', width: '100%' }}>
+                      {chartBars.map((bar) => {
+                        const h = Math.round((bar.count / maxCount) * H);
+                        const isHovered = hoveredBarKey === bar.key;
+                        return (
+                          <div 
+                            key={bar.key}
+                            onMouseEnter={() => setHoveredBarKey(bar.key)}
+                            onMouseLeave={() => setHoveredBarKey(null)}
+                            style={{ 
+                              display: 'flex', 
+                              flexDirection: 'column', 
+                              alignItems: 'center', 
+                              width: '48px', 
+                              position: 'relative',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {/* Tooltip */}
+                            {isHovered && (
+                              <div 
+                                style={{ 
+                                  position: 'absolute', 
+                                  bottom: '100%', 
+                                  left: '50%', 
+                                  transform: 'translateX(-50%) translateY(-8px)',
+                                  background: 'var(--input-bg)',
+                                  color: 'var(--text-primary)',
+                                  border: '1px solid var(--primary-color)',
+                                  boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+                                  borderRadius: '8px',
+                                  padding: '8px 12px',
+                                  fontSize: '0.85rem',
+                                  zIndex: 50,
+                                  whiteSpace: 'nowrap',
+                                  pointerEvents: 'none'
+                                }}
+                              >
+                                <strong style={{ color: 'var(--text-primary)' }}>{bar.label}</strong><br />
+                                <span style={{ color: '#94a3b8' }}>Présences cumulées :</span> <strong style={{ color: '#60a5fa' }}>{bar.count}</strong><br />
+                                <span style={{ color: '#94a3b8' }}>Temps d'effort :</span> <strong style={{ color: '#10b981' }}>{formatMinutes(bar.mins)}</strong>
+                              </div>
+                            )}
+
+                            {/* Bar Area */}
+                            <div style={{ height: `${H}px`, display: 'flex', alignItems: 'end', width: '100%', justifyContent: 'center', background: 'var(--list-bg)', borderRadius: '4px', padding: '2px 0' }}>
+                              <div 
+                                style={{ 
+                                  width: '28px', 
+                                  height: `${Math.max(4, h)}px`, 
+                                  background: 'var(--primary-color)', 
+                                  borderRadius: '4px',
+                                  transition: 'all 0.2s ease',
+                                  opacity: isHovered ? 1 : 0.85,
+                                  boxShadow: isHovered ? '0 0 10px var(--primary-color)' : 'none'
+                                }}
+                              />
+                            </div>
+
+                            {/* Label */}
+                            <span 
+                              style={{ 
+                                fontSize: '0.75rem', 
+                                color: 'var(--text-secondary)', 
+                                marginTop: '6px', 
+                                textAlign: 'center', 
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                width: '100%'
+                              }}
+                              title={bar.label}
+                            >
+                              {bar.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+
+          {user && (
+            <button 
+              onClick={() => handleOpenEdit(activeTeam)} 
+              className="btn-primary" 
+              style={{ marginTop: '24px' }}
+            >
+              Modifier l'équipe
+            </button>
+          )}
+        </div>
+      ) : (
+        // --- VUE LISTE ---
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+            <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+              Total : <b>{sortedTeams.length}</b> équipe{sortedTeams.length > 1 ? 's' : ''}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <label htmlFor="list-team-sort" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>Trier par :</label>
+              <select
+                id="list-team-sort"
+                value={teamSortOrder}
+                onChange={(e) => setTeamSortOrder(e.target.value as 'alpha' | 'players' | 'attendance' | 'sportTime' | 'custom')}
+                style={{
+                  padding: '6px 12px',
+                  fontSize: '0.85rem',
+                  borderRadius: '6px',
+                  border: '1px solid var(--surface-border)',
+                  background: 'var(--input-bg)',
+                  color: 'var(--text-primary)'
+                }}
+              >
+                <option value="alpha">Alphabétique</option>
+                <option value="players">Nombre de joueurs</option>
+                <option value="attendance">Assiduité (séances cum. saison)</option>
+                <option value="sportTime">Temps d'effort total (saison)</option>
+                <option value="custom">Personnalisé</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="checkbox-list">
+            {sortedTeams.length === 0 ? (
+              <p className="text-center text-secondary" style={{ padding: '20px' }}>Aucune équipe enregistrée.</p>
+            ) : (
+              sortedTeams.map(team => (
+                <div 
+                  key={team.id_equipe} 
+                  className="checkbox-row justify-between items-center" 
+                  style={{ cursor: 'pointer', padding: '10px 14px' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }} onClick={() => handleSelectTeam(team.id_equipe)}>
+                    {teamSortOrder === 'custom' && (
+                      <div style={{ display: 'flex', gap: '4px', marginRight: '8px' }} onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => moveTeam(team.id_equipe, 'up', sortedTeams)}
+                          style={{ padding: '2px 6px', fontSize: '0.75rem', background: 'var(--list-bg)', color: 'var(--text-primary)', border: '1px solid var(--surface-border)', borderRadius: '4px' }}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveTeam(team.id_equipe, 'down', sortedTeams)}
+                          style={{ padding: '2px 6px', fontSize: '0.75rem', background: 'var(--list-bg)', color: 'var(--text-primary)', border: '1px solid var(--surface-border)', borderRadius: '4px' }}
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    )}
+                    <label style={{ fontWeight: '600', color: 'var(--text-primary)', cursor: 'pointer', margin: 0 }}>{team.name}</label>
+                  </div>
+                  
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }} onClick={() => handleSelectTeam(team.id_equipe)}>
+                    {teamSortOrder === 'sportTime' && (
+                      <span style={{ fontSize: '0.85rem', color: 'var(--primary-color)' }}>
+                        ⏳ {formatMinutes(getTeamSeasonSportTime(team))}
+                      </span>
+                    )}
+                    <span className="badge">
+                      {team.players?.length || 0} joueur{team.players?.length > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {user && (
+            <button 
+              className="add-btn" 
+              onClick={handleOpenCreate}
+              style={{
+                opacity: isActiveView ? 1 : 0,
+                pointerEvents: isActiveView ? 'auto' : 'none',
+                transition: 'opacity 0.2s'
+              }}
+            >
+              <Plus size={32} />
+            </button>
+          )}
+        </>
+      )}
+
+      {/* Modale d'Ajout / Modification d'équipe */}
+      {showFormModal && (
+        <div className="modal" style={{ display: 'flex' }}>
+          <div className="modal-backdrop" onClick={() => setShowFormModal(false)}></div>
+          <div className="modal-content" style={{ maxWidth: '500px' }}>
+            <h3>{editingTeamId ? "Modifier l'équipe" : "Nouvelle équipe"}</h3>
+            
+            <form onSubmit={handleFormSubmit}>
+              <label htmlFor="team-name-input">Appelation de l'équipe* :</label>
+              <input 
+                type="text" 
+                id="team-name-input"
+                value={teamName} 
+                onChange={(e) => setTeamName(e.target.value)} 
+                onBlur={() => autoSaveTeam({ name: teamName.trim() })}
+                maxLength={40}
+                required 
+              />
+
+              <label>Coachs affectés :</label>
+              {data.players.length === 0 ? (
+                <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '16px' }}>Aucun joueur enregistré.</p>
+              ) : (
+                <div className="checkbox-list" style={{ maxHeight: '120px', overflowY: 'auto', marginBottom: '16px' }}>
+                  {data.players.map(p => (
+                    <div key={p.id} className="checkbox-row">
+                      <input 
+                        type="checkbox" 
+                        id={`coach-select-${p.id}`}
+                        checked={teamCoaches.includes(p.id)}
+                        onChange={(e) => handleCoachCheckboxChange(p.id, e.target.checked)}
+                      />
+                      <label htmlFor={`coach-select-${p.id}`}>{shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}</label>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <label>Joueurs affectés :</label>
+              {data.players.length === 0 ? (
+                <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '16px' }}>Aucun joueur enregistré.</p>
+              ) : (
+                <div className="checkbox-list" style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                  {data.players.map(p => (
+                    <div key={p.id} className="checkbox-row">
+                      <input 
+                        type="checkbox" 
+                        id={`player-select-${p.id}`}
+                        checked={teamPlayers.includes(p.id)}
+                        onChange={(e) => handlePlayerCheckboxChange(p.id, e.target.checked)}
+                      />
+                      <label htmlFor={`player-select-${p.id}`}>{shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}</label>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="buttons-row">
+                {editingTeamId && (
+                  <button 
+                    type="button" 
+                    onClick={handleDelete} 
+                    style={{ background: 'var(--danger-color)', color: '#fff', marginRight: 'auto' }}
+                  >
+                    Supprimer
+                  </button>
+                )}
+
+                <button type="button" onClick={() => setShowFormModal(false)}>
+                  Annuler
+                </button>
+                
+                <button type="submit" className="btn-primary">
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
