@@ -930,48 +930,82 @@
         }
 
         // =========================================================================
-        // DESSIN DES TRACÉS TACTIQUES (FLÈCHES)
+        // DESSIN DES TRACÉS TACTIQUES (COURBES SANS POINT D'INFLEXION / BÉZIER QUADRATIQUE)
         // =========================================================================
         function drawDrawings() {
-            drawings.forEach(d => {
-                const s = courtToPixel(d.start.x, d.start.y);
-                const e = courtToPixel(d.end.x, d.end.y);
+            function drawCurvedArrow(d, isDashed) {
+                if (!d.points || d.points.length < 2) return;
+
+                const pStart = d.points[0];
+                const pEnd = d.points[d.points.length - 1];
+
+                // Calcul du point de flèche avec déviation maximale par rapport à la corde (start -> end)
+                let maxDist = 0;
+                let apex = { x: (pStart.x + pEnd.x) / 2, y: (pStart.y + pEnd.y) / 2 };
+
+                const dx = pEnd.x - pStart.x;
+                const dy = pEnd.y - pStart.y;
+                const len = Math.hypot(dx, dy);
+
+                if (len > 0.1) {
+                    for (let i = 1; i < d.points.length - 1; i++) {
+                        const pt = d.points[i];
+                        // Distance perpendiculaire à la droite
+                        const dist = Math.abs(dy * pt.x - dx * pt.y + pEnd.x * pStart.y - pEnd.y * pStart.x) / len;
+                        if (dist > maxDist) {
+                            maxDist = dist;
+                            apex = pt;
+                        }
+                    }
+                }
+
+                // Point de contrôle Bézier quadratique garantissant l'absence totale de point d'inflexion
+                let ctrl = {
+                    x: 2 * apex.x - 0.5 * (pStart.x + pEnd.x),
+                    y: 2 * apex.y - 0.5 * (pStart.y + pEnd.y)
+                };
+
+                const sPix = courtToPixel(pStart.x, pStart.y);
+                const cPix = courtToPixel(ctrl.x, ctrl.y);
+                const ePix = courtToPixel(pEnd.x, pEnd.y);
 
                 ctx.save();
                 ctx.strokeStyle = d.color || '#f59e0b';
-                ctx.lineWidth = 3;
                 ctx.fillStyle = d.color || '#f59e0b';
+                ctx.lineWidth = 3;
 
+                if (isDashed) {
+                    ctx.setLineDash([6, 4]);
+                    ctx.lineWidth = 2.5;
+                }
+
+                // 1. Tracé de la courbe Bézier quadratique (courbure de signe constant, 0 point d'inflexion)
                 ctx.beginPath();
-                ctx.moveTo(s.x, s.y);
-                ctx.lineTo(e.x, e.y);
+                ctx.moveTo(sPix.x, sPix.y);
+                ctx.quadraticCurveTo(cPix.x, cPix.y, ePix.x, ePix.y);
                 ctx.stroke();
 
-                const angle = Math.atan2(e.y - s.y, e.x - s.x);
-                const headlen = 12;
+                // 2. Pointe de flèche orientée selon la tangente finale
+                const tanX = ePix.x - cPix.x;
+                const tanY = ePix.y - cPix.y;
+                const angle = Math.atan2(tanY, tanX);
+                const headlen = 13;
+
+                ctx.setLineDash([]); // Toujours pleine pour la tête
                 ctx.beginPath();
-                ctx.moveTo(e.x, e.y);
-                ctx.lineTo(e.x - headlen * Math.cos(angle - Math.PI / 6), e.y - headlen * Math.sin(angle - Math.PI / 6));
-                ctx.lineTo(e.x - headlen * Math.cos(angle + Math.PI / 6), e.y - headlen * Math.sin(angle + Math.PI / 6));
+                ctx.moveTo(ePix.x, ePix.y);
+                ctx.lineTo(ePix.x - headlen * Math.cos(angle - Math.PI / 6), ePix.y - headlen * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(ePix.x - headlen * Math.cos(angle + Math.PI / 6), ePix.y - headlen * Math.sin(angle + Math.PI / 6));
                 ctx.closePath();
                 ctx.fill();
 
                 ctx.restore();
-            });
+            }
+
+            drawings.forEach(d => drawCurvedArrow(d, false));
 
             if (currentDrawing) {
-                const s = courtToPixel(currentDrawing.start.x, currentDrawing.start.y);
-                const e = courtToPixel(currentDrawing.end.x, currentDrawing.end.y);
-
-                ctx.save();
-                ctx.strokeStyle = '#f59e0b';
-                ctx.setLineDash([6, 4]);
-                ctx.lineWidth = 2.5;
-                ctx.beginPath();
-                ctx.moveTo(s.x, s.y);
-                ctx.lineTo(e.x, e.y);
-                ctx.stroke();
-                ctx.restore();
+                drawCurvedArrow(currentDrawing, true);
             }
         }
 
@@ -1059,7 +1093,7 @@
             pointerHasMoved = false;
 
             if (isDrawingMode) {
-                currentDrawing = { start: pos.court, end: pos.court, color: '#f59e0b' };
+                currentDrawing = { points: [pos.court], color: '#f59e0b' };
                 render();
                 return;
             }
@@ -1116,7 +1150,10 @@
             }
 
             if (isDrawingMode && currentDrawing) {
-                currentDrawing.end = pos.court;
+                const lastPt = currentDrawing.points[currentDrawing.points.length - 1];
+                if (Math.hypot(pos.court.x - lastPt.x, pos.court.y - lastPt.y) > 0.08) {
+                    currentDrawing.points.push(pos.court);
+                }
                 render();
                 return;
             }
@@ -1161,8 +1198,12 @@
 
         function handlePointerEnd(e) {
             if (isDrawingMode && currentDrawing) {
-                if (Math.hypot(currentDrawing.end.x - currentDrawing.start.x, currentDrawing.end.y - currentDrawing.start.y) > 0.3) {
-                    drawings.push(currentDrawing);
+                if (currentDrawing.points && currentDrawing.points.length >= 2) {
+                    const pStart = currentDrawing.points[0];
+                    const pEnd = currentDrawing.points[currentDrawing.points.length - 1];
+                    if (Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y) > 0.3) {
+                        drawings.push(currentDrawing);
+                    }
                 }
                 currentDrawing = null;
             }
