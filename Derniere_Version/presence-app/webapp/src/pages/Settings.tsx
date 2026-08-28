@@ -1856,6 +1856,15 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       color: '#64748b',
       bgColor: 'rgba(100, 116, 139, 0.15)',
       visible: user?.role === 'admin'
+    },
+    {
+      id: 'legal',
+      title: 'Mentions Légales',
+      subtitle: 'Éditeur, hébergement et protection des données',
+      icon: Shield,
+      color: '#10b981',
+      bgColor: 'rgba(16, 185, 129, 0.15)',
+      visible: !!user
     }
   ];
 
@@ -3810,6 +3819,64 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* 10. SECTION MENTIONS LÉGALES */}
+          {activeSection === 'legal' && (
+            <div className="event-card" style={{ marginBottom: '32px' }}>
+              <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
+                Mentions Légales & Confidentialité
+              </h3>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                {/* Éditeur */}
+                <div style={{ background: 'var(--surface-color)', padding: '16px', borderRadius: '8px', border: '1px solid var(--surface-border)' }}>
+                  <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', margin: '0 0 8px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Shield size={16} style={{ color: '#10b981' }} />
+                    Éditeur & Responsable de la publication
+                  </h4>
+                  <p style={{ margin: '0 0 4px 0' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Responsable :</strong> Kaëlig Baranton
+                  </p>
+                  <p style={{ margin: 0 }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Contact :</strong> <a href="mailto:kaelig@baranton.com" style={{ color: 'var(--primary-color)' }}>kaelig@baranton.com</a>
+                  </p>
+                </div>
+
+                {/* Hébergement */}
+                <div style={{ background: 'var(--surface-color)', padding: '16px', borderRadius: '8px', border: '1px solid var(--surface-border)' }}>
+                  <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', margin: '0 0 8px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Database size={16} style={{ color: '#3b82f6' }} />
+                    Hébergement
+                  </h4>
+                  <p style={{ margin: '0 0 4px 0' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Hébergeur :</strong> OVH SAS
+                  </p>
+                  <p style={{ margin: '0 0 4px 0' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Adresse :</strong> 2 rue Kellermann, 59100 Roubaix, France
+                  </p>
+                  <p style={{ margin: 0 }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Site web :</strong> <a href="https://www.ovhcloud.com" target="_blank" rel="noreferrer" style={{ color: 'var(--primary-color)' }}>www.ovhcloud.com</a>
+                  </p>
+                </div>
+
+                {/* Données & RGPD */}
+                <div style={{ background: 'var(--surface-color)', padding: '16px', borderRadius: '8px', border: '1px solid var(--surface-border)' }}>
+                  <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', margin: '0 0 8px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <CheckCircle2 size={16} style={{ color: '#10b981' }} />
+                    Protection des Données Personnelles (RGPD)
+                  </h4>
+                  <p style={{ margin: '0 0 8px 0' }}>
+                    Cette application est dédiée à la gestion interne de la présence aux entraînements, des statistiques sportives et de l'organisation d'événements.
+                  </p>
+                  <ul style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <li><strong style={{ color: 'var(--text-primary)' }}>Confidentialité :</strong> Vos données sont strictement réservées à l'usage interne et ne font l'objet d'aucune cession commerciale ni revente à des tiers.</li>
+                    <li><strong style={{ color: 'var(--text-primary)' }}>Sécurité :</strong> Les mots de passe sont chiffrés de manière irréversible et les communications sont protégées par protocole sécurisé HTTPS.</li>
+                    <li><strong style={{ color: 'var(--text-primary)' }}>Vos droits :</strong> Conformément au RGPD et à la loi Informatique et Libertés, vous disposez d'un droit d'accès, de rectification et de suppression de vos données personnelles sur simple demande à l'adresse de contact ci-dessus.</li>
+                  </ul>
+                </div>
+              </div>
             </div>
           )}
         </div>
