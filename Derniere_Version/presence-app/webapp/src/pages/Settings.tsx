@@ -3840,7 +3840,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     <strong style={{ color: 'var(--text-primary)' }}>Responsable :</strong> Kaëlig Baranton
                   </p>
                   <p style={{ margin: 0 }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>Contact :</strong> <a href="mailto:kaelig@baranton.com" style={{ color: 'var(--primary-color)' }}>kaelig@baranton.com</a>
+                    <strong style={{ color: 'var(--text-primary)' }}>Contact :</strong> <a href="mailto:kaelig.bar8@gmail.com" style={{ color: 'var(--primary-color)' }}>kaelig.bar8@gmail.com</a>
                   </p>
                 </div>
 
