@@ -641,11 +641,11 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
         </div>
       )}
 
-      <div style={{ borderTop: '1px solid var(--surface-border)', paddingTop: '12px', marginTop: '4px' }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <span className="badge" style={{ background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)' }}>
-              {presentsCount} présent{presentsCount > 1 ? 's' : ''}
+      <div style={{ borderTop: '1px solid var(--surface-border)', paddingTop: '10px', marginTop: '4px' }}>
+        {presentsCount === 0 && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <span className="badge" style={{ background: 'var(--badge-gray-bg)', color: 'var(--badge-gray-text)' }}>
+              0 présent
             </span>
             {nonJoueurs.length > 0 && (
               <span className="badge" style={{ background: 'var(--badge-purple-bg)', color: 'var(--badge-purple-text)' }}>
@@ -658,52 +658,73 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               </span>
             )}
           </div>
-        </div>
+        )}
 
         {presentsCount > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: (isFuture && absents.length > 0) ? '12px' : '0' }}>
-            {getGroupedPlayers([...presents, ...guestPresents.map(g => g.id)]).map(([teamName, playersList]) => (
+            {getGroupedPlayers([...presents, ...guestPresents.map(g => g.id)]).map(([teamName, playersList], index) => (
               <div 
                 key={teamName} 
                 style={{ 
                   display: 'flex', 
-                  flexWrap: 'wrap', 
+                  justifyContent: 'space-between',
                   alignItems: 'center', 
-                  gap: '6px', 
+                  flexWrap: 'wrap',
+                  gap: '8px', 
                   fontSize: '0.85rem' 
                 }}
               >
-                <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
-                  {teamName} :
-                </span>
-                {playersList.map(p => {
-                  const hasRetard = p.retard && p.retard > 0;
-                  const hasDepart = p.depart && p.depart !== event.endTime;
-                  const hasExtra = hasRetard || hasDepart;
-                  return (
-                    <span 
-                      key={p.id} 
-                      className="badge" 
-                      style={{ 
-                        background: hasExtra ? 'var(--badge-yellow-bg-light)' : 'var(--badge-green-bg-light)', 
-                        color: hasExtra ? 'var(--badge-yellow-text)' : 'var(--badge-green-text)',
-                        borderColor: hasExtra ? 'var(--badge-yellow-border)' : 'var(--badge-green-border)',
-                        fontSize: '0.8rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '3px'
-                      }}
-                    >
-                      {hasRetard && (
-                        <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{p.retard}'</span>
-                      )}
-                      <span>{p.name}</span>
-                      {hasDepart && (
-                        <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{formatDepart(p.depart!)}</span>
-                      )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', flex: '1 1 auto' }}>
+                  <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
+                    {teamName} :
+                  </span>
+                  {playersList.map(p => {
+                    const hasRetard = p.retard && p.retard > 0;
+                    const hasDepart = p.depart && p.depart !== event.endTime;
+                    const hasExtra = hasRetard || hasDepart;
+                    return (
+                      <span 
+                        key={p.id} 
+                        className="badge" 
+                        style={{ 
+                          background: hasExtra ? 'var(--badge-yellow-bg-light)' : 'var(--badge-green-bg-light)', 
+                          color: hasExtra ? 'var(--badge-yellow-text)' : 'var(--badge-green-text)',
+                          borderColor: hasExtra ? 'var(--badge-yellow-border)' : 'var(--badge-green-border)',
+                          fontSize: '0.8rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px'
+                        }}
+                      >
+                        {hasRetard && (
+                          <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{p.retard}'</span>
+                        )}
+                        <span>{p.name}</span>
+                        {hasDepart && (
+                          <span style={{ opacity: 0.85, fontWeight: 700, fontSize: '0.72rem' }}>{formatDepart(p.depart!)}</span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {index === 0 && (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', flexShrink: 0, marginLeft: 'auto' }}>
+                    <span className="badge" style={{ background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)' }}>
+                      {presentsCount} présent{presentsCount > 1 ? 's' : ''}
                     </span>
-                  );
-                })}
+                    {nonJoueurs.length > 0 && (
+                      <span className="badge" style={{ background: 'var(--badge-purple-bg)', color: 'var(--badge-purple-text)' }}>
+                        {nonJoueurs.length} ne joue{nonJoueurs.length > 1 ? 'nt' : ''} pas
+                      </span>
+                    )}
+                    {isFuture && (
+                      <span className="badge" style={{ background: absents.length > 0 ? 'var(--badge-red-bg)' : 'var(--badge-gray-bg)', color: absents.length > 0 ? 'var(--badge-red-text)' : 'var(--badge-gray-text)' }}>
+                        {absents.length} absent{absents.length > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
