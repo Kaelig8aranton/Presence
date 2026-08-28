@@ -507,9 +507,36 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
       {activeTeam ? (
         // --- VUE DÉTAILLÉE ---
         <div className="event-card active-detail">
-          <button onClick={handleBack} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', background: 'var(--list-bg)', color: 'var(--text-primary)', border: '1px solid var(--surface-border)' }}>
-            <ArrowLeft size={16} /> Retour
-          </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+            <button 
+              onClick={handleBack} 
+              style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '8px', 
+                margin: 0, 
+                padding: '8px 16px',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                borderRadius: '8px',
+                background: 'var(--list-bg)', 
+                color: 'var(--text-primary)', 
+                border: '1px solid var(--surface-border)',
+                cursor: 'pointer'
+              }}
+            >
+              <ArrowLeft size={16} /> Retour
+            </button>
+            {user && (
+              <button 
+                onClick={() => handleOpenEdit(activeTeam)} 
+                className="btn-primary"
+                style={{ margin: 0, padding: '8px 16px', fontSize: '0.85rem' }}
+              >
+                Modifier l'équipe
+              </button>
+            )}
+          </div>
 
           <h3 style={{ fontSize: '1.5rem', marginBottom: '16px' }}>{activeTeam.name}</h3>
 
@@ -769,16 +796,6 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
               </div>
             )}
           </div>
-
-          {user && (
-            <button 
-              onClick={() => handleOpenEdit(activeTeam)} 
-              className="btn-primary" 
-              style={{ marginTop: '24px' }}
-            >
-              Modifier l'équipe
-            </button>
-          )}
         </div>
       ) : (
         // --- VUE LISTE ---
