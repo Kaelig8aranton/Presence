@@ -38,26 +38,33 @@
             overflow: hidden;
         }
 
-        /* En-tête / Barre supérieure */
+        /* En-tête / Barre supérieure unifiée */
         header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 8px 16px;
+            padding: 6px 14px;
             background: var(--panel-bg);
             backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--panel-border);
             z-index: 20;
             flex-wrap: wrap;
-            gap: 8px;
+            gap: 10px;
             min-height: 48px;
+        }
+
+        .header-left, .header-center, .header-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
         }
 
         .header-title {
             display: flex;
             align-items: center;
-            gap: 8px;
-            font-size: 1.05rem;
+            gap: 6px;
+            font-size: 0.95rem;
             font-weight: 700;
             letter-spacing: -0.02em;
         }
@@ -66,17 +73,17 @@
             color: var(--primary);
         }
 
-        /* Conteneur principal */
+        /* Conteneur principal sans aucun bouton par-dessus le terrain */
         .main-layout {
             display: flex;
             flex: 1;
             position: relative;
             overflow: hidden;
             width: 100%;
-            height: 100%;
+            height: calc(100vh - 50px);
         }
 
-        /* Zone centrale du terrain */
+        /* Zone centrale du terrain propre et dégagée */
         .court-viewport {
             flex: 1;
             display: flex;
@@ -101,38 +108,18 @@
             cursor: grabbing;
         }
 
-        /* Panneau de contrôle flottant */
-        .toolbar {
-            position: absolute;
-            bottom: 16px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: var(--panel-bg);
-            backdrop-filter: blur(16px);
-            border: 1px solid var(--panel-border);
-            border-radius: 14px;
-            padding: 6px 12px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-            z-index: 30;
-            max-width: 96vw;
-            overflow-x: auto;
-        }
-
         /* Boutons */
         .btn {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            padding: 7px 12px;
-            border-radius: 8px;
-            font-size: 0.82rem;
+            gap: 5px;
+            padding: 6px 11px;
+            border-radius: 7px;
+            font-size: 0.8rem;
             font-weight: 600;
             border: 1px solid transparent;
             cursor: pointer;
-            transition: all 0.2s ease;
+            transition: all 0.15s ease;
             white-space: nowrap;
             color: var(--text-primary);
             background: rgba(255, 255, 255, 0.08);
@@ -146,7 +133,7 @@
             background: var(--primary);
             color: #fff;
             border-color: rgba(255, 255, 255, 0.3);
-            box-shadow: 0 0 12px rgba(59, 130, 246, 0.45);
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.45);
         }
 
         .btn.danger {
@@ -157,22 +144,22 @@
 
         .divider {
             width: 1px;
-            height: 22px;
+            height: 20px;
             background: var(--panel-border);
             margin: 0 2px;
         }
 
-        /* Sélecteur de joueur */
+        /* Sélecteur de joueur porteur */
         .player-selector-bar {
             display: flex;
             align-items: center;
-            gap: 5px;
+            gap: 4px;
         }
 
         .player-pill {
-            padding: 5px 9px;
-            border-radius: 6px;
-            font-size: 0.76rem;
+            padding: 4px 8px;
+            border-radius: 5px;
+            font-size: 0.74rem;
             font-weight: 700;
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(255, 255, 255, 0.12);
@@ -190,66 +177,58 @@
             background: #ef4444;
             color: #fff;
             border-color: rgba(255, 255, 255, 0.4);
-            box-shadow: 0 0 10px rgba(239, 68, 68, 0.6);
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
         }
 
-        /* Panneau d'aide */
-        .info-pill {
-            position: absolute;
-            top: 14px;
-            left: 14px;
-            background: var(--panel-bg);
-            backdrop-filter: blur(12px);
-            border: 1px solid var(--panel-border);
-            border-radius: 8px;
-            padding: 6px 12px;
-            font-size: 0.8rem;
-            color: var(--text-secondary);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            pointer-events: none;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
-            z-index: 10;
-        }
-
-        .badge-mode {
-            background: var(--primary);
-            color: #fff;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-weight: 700;
-            font-size: 0.72rem;
-        }
-
-        @media (max-width: 768px) {
-            .info-pill {
-                display: none;
-            }
-            .toolbar {
-                bottom: 8px;
-                padding: 4px 8px;
-                gap: 5px;
+        @media (max-width: 900px) {
+            header {
+                padding: 6px 8px;
+                gap: 6px;
             }
             .btn {
                 padding: 5px 8px;
-                font-size: 0.75rem;
+                font-size: 0.72rem;
+            }
+            .player-pill {
+                padding: 3px 6px;
+                font-size: 0.68rem;
             }
         }
     </style>
 </head>
 <body>
 
-    <!-- Barre supérieure -->
+    <!-- Barre supérieure contenant tous les contrôles (aucun bouton sur le terrain) -->
     <header>
-        <div class="header-title">
-            <span>🏊‍♂️ UWH Tactics</span>
-            <span id="orientation-indicator" style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary);">Terrain 25m × 15m</span>
+        <div class="header-left">
+            <div class="header-title">
+                <span>🏊‍♂️ UWH</span>
+            </div>
+
+            <div class="divider"></div>
+
+            <button id="btn-mode-auto" class="btn active" title="Mode cinématique lié au palet">
+                🎯 Auto
+            </button>
+            <button id="btn-mode-manual" class="btn" title="Placement libre des joueurs">
+                ✋ Libre
+            </button>
+
+            <div class="divider"></div>
+
+            <button id="btn-formation-toggle" class="btn" title="Changer de formation">
+                <strong id="formation-name">3 - 3</strong>
+            </button>
         </div>
 
-        <div style="display: flex; gap: 6px; align-items: center;">
+        <div class="header-center">
+            <span style="font-size: 0.75rem; color: var(--text-secondary);">Palet :</span>
+            <div class="player-selector-bar" id="player-pills-container"></div>
+        </div>
+
+        <div class="header-right">
             <button id="btn-toggle-opponents" class="btn" title="Afficher/Masquer les 6 adversaires">
-                🛡️ Adversaires : <span id="opp-status">OFF</span>
+                🛡️ Adv : <span id="opp-status">OFF</span>
             </button>
             <button id="btn-draw-mode" class="btn" title="Mode Traçage de flèches">
                 ✏️ Tracer
@@ -263,36 +242,10 @@
         </div>
     </header>
 
-    <!-- Zone principale -->
+    <!-- Zone principale : 100% dédiée au terrain, AUCUN bouton dessus -->
     <div class="main-layout">
-        <div class="info-pill">
-            <span id="mode-badge" class="badge-mode">MODE AUTO</span>
-            <span id="mode-help-text">Glissez n'importe où pour déplacer le palet en parallèle • Cliquez un joueur pour lui donner le palet.</span>
-        </div>
-
         <div class="court-viewport">
             <canvas id="courtCanvas"></canvas>
-        </div>
-
-        <!-- Barre d'outils centrale -->
-        <div class="toolbar">
-            <button id="btn-mode-auto" class="btn active">
-                🎯 Mode Auto
-            </button>
-            <button id="btn-mode-manual" class="btn">
-                ✋ Placement Libre
-            </button>
-
-            <div class="divider"></div>
-
-            <button id="btn-formation-toggle" class="btn">
-                Formation : <strong id="formation-name">3 - 3</strong>
-            </button>
-
-            <div class="divider"></div>
-
-            <span style="font-size: 0.76rem; color: var(--text-secondary);">Palet :</span>
-            <div class="player-selector-bar" id="player-pills-container"></div>
         </div>
     </div>
 
@@ -954,25 +907,26 @@
         }
 
         // =========================================================================
-        // DESSIN DU PALET
+        // DESSIN DU PALET (JAUNE AVEC BORDURE ORANGE, SANS POINT NOIR)
         // =========================================================================
         function drawPuck() {
             const p = courtToPixel(puckX, puckY);
-            const radius = Math.max(9, scaleFactor * 0.45);
+            // Taille réduite fidèle au palet de hockey subaquatique (environ 0.22m)
+            const radius = Math.max(5.5, scaleFactor * 0.22);
 
             ctx.save();
-            ctx.shadowColor = '#ef4444';
-            ctx.shadowBlur = 14;
+            ctx.shadowColor = 'rgba(234, 88, 12, 0.4)';
+            ctx.shadowBlur = 6;
 
-            ctx.fillStyle = '#ef4444';
+            // Disque jaune vif
+            ctx.fillStyle = '#facc15';
+            ctx.strokeStyle = '#ea580c';
+            ctx.lineWidth = Math.max(1.2, scaleFactor * 0.05);
+
             ctx.beginPath();
             ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
             ctx.fill();
-
-            ctx.fillStyle = '#0f172a';
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, radius * 0.65, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.stroke();
 
             ctx.restore();
         }
@@ -1247,17 +1201,12 @@
         const btnDrawMode = document.getElementById('btn-draw-mode');
         const btnClearDrawings = document.getElementById('btn-clear-drawings');
         const btnResetPos = document.getElementById('btn-reset-pos');
-        const modeBadgeEl = document.getElementById('mode-badge');
-        const modeHelpTextEl = document.getElementById('mode-help-text');
         const pillsContainer = document.getElementById('player-pills-container');
 
         btnModeAuto.addEventListener('click', () => {
             currentMode = 'auto';
             btnModeAuto.classList.add('active');
             btnModeManual.classList.remove('active');
-            modeBadgeEl.textContent = 'MODE AUTO';
-            modeBadgeEl.style.background = 'var(--primary)';
-            modeHelpTextEl.textContent = "Glissez n'importe où pour déplacer le palet en parallèle • Cliquez un joueur pour lui donner le palet.";
             updateAutoPositions();
             render();
         });
@@ -1266,9 +1215,6 @@
             currentMode = 'manual';
             btnModeManual.classList.add('active');
             btnModeAuto.classList.remove('active');
-            modeBadgeEl.textContent = 'PLACEMENT LIBRE';
-            modeBadgeEl.style.background = 'var(--accent)';
-            modeHelpTextEl.textContent = "Déplacez chaque joueur et le palet librement n'importe où sur le terrain.";
             render();
         });
 
