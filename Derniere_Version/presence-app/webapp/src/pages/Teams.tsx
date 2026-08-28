@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ArrowLeft } from 'lucide-react';
+import { Plus, ArrowLeft, Search, X } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
 import type { TeamData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -22,6 +22,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [selectedPlayerForPos, setSelectedPlayerForPos] = useState<string | null>(null);
+  const [coachSearch, setCoachSearch] = useState('');
+  const [playerSearch, setPlayerSearch] = useState('');
+  const [showCoachSearch, setShowCoachSearch] = useState(false);
+  const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   
   // États du formulaire
   const [teamName, setTeamName] = useState('');
@@ -101,6 +105,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     setTeamName('');
     setTeamPlayers([]);
     setTeamCoaches([]);
+    setCoachSearch('');
+    setPlayerSearch('');
+    setShowCoachSearch(false);
+    setShowPlayerSearch(false);
     setShowFormModal(true);
   };
 
@@ -109,6 +117,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     setTeamName(team.name);
     setTeamPlayers(team.players || []);
     setTeamCoaches(team.coaches || []);
+    setCoachSearch('');
+    setPlayerSearch('');
+    setShowCoachSearch(false);
+    setShowPlayerSearch(false);
     setShowFormModal(true);
   };
 
@@ -911,41 +923,187 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                 required 
               />
 
-              <label>Coachs affectés :</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', marginTop: '16px' }}>
+                <label style={{ margin: 0 }}>Coachs affectés :</label>
+                <button
+                  type="button"
+                  onClick={() => setShowCoachSearch(prev => !prev)}
+                  style={{
+                    background: showCoachSearch || coachSearch ? 'rgba(59, 130, 246, 0.25)' : 'rgba(59, 130, 246, 0.15)',
+                    border: '1px solid rgba(59, 130, 246, 0.3)',
+                    color: '#60a5fa',
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '0.8rem',
+                    transition: 'all 0.2s',
+                    margin: 0
+                  }}
+                >
+                  <Search size={13} /> Rechercher
+                </button>
+              </div>
+
+              {(showCoachSearch || coachSearch) && (
+                <div style={{ position: 'relative', marginBottom: '8px' }}>
+                  <input
+                    type="search"
+                    autoFocus
+                    placeholder="Rechercher un coach..."
+                    value={coachSearch}
+                    onChange={(e) => setCoachSearch(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '6px 28px 6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--primary-color)',
+                      background: 'var(--input-bg)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.85rem',
+                      margin: 0
+                    }}
+                  />
+                  {coachSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCoachSearch('')}
+                      style={{
+                        position: 'absolute',
+                        right: '6px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        padding: '2px',
+                        display: 'flex',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+
               {data.players.length === 0 ? (
                 <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '16px' }}>Aucun joueur enregistré.</p>
               ) : (
                 <div className="checkbox-list" style={{ maxHeight: '120px', overflowY: 'auto', marginBottom: '16px' }}>
-                  {data.players.map(p => (
-                    <div key={p.id} className="checkbox-row">
-                      <input 
-                        type="checkbox" 
-                        id={`coach-select-${p.id}`}
-                        checked={teamCoaches.includes(p.id)}
-                        onChange={(e) => handleCoachCheckboxChange(p.id, e.target.checked)}
-                      />
-                      <label htmlFor={`coach-select-${p.id}`}>{shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}</label>
-                    </div>
-                  ))}
+                  {data.players
+                    .filter(p => {
+                      if (!coachSearch.trim()) return true;
+                      const q = coachSearch.toLowerCase().trim();
+                      const name = `${p.firstName} ${p.lastName || ''} ${shortNamesMap[p.id] || ''}`.toLowerCase();
+                      return name.includes(q);
+                    })
+                    .map(p => (
+                      <div key={p.id} className="checkbox-row">
+                        <input 
+                          type="checkbox" 
+                          id={`coach-select-${p.id}`}
+                          checked={teamCoaches.includes(p.id)}
+                          onChange={(e) => handleCoachCheckboxChange(p.id, e.target.checked)}
+                        />
+                        <label htmlFor={`coach-select-${p.id}`}>{shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}</label>
+                      </div>
+                    ))}
                 </div>
               )}
 
-              <label>Joueurs affectés :</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', marginTop: '16px' }}>
+                <label style={{ margin: 0 }}>Joueurs affectés :</label>
+                <button
+                  type="button"
+                  onClick={() => setShowPlayerSearch(prev => !prev)}
+                  style={{
+                    background: showPlayerSearch || playerSearch ? 'rgba(59, 130, 246, 0.25)' : 'rgba(59, 130, 246, 0.15)',
+                    border: '1px solid rgba(59, 130, 246, 0.3)',
+                    color: '#60a5fa',
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '0.8rem',
+                    transition: 'all 0.2s',
+                    margin: 0
+                  }}
+                >
+                  <Search size={13} /> Rechercher
+                </button>
+              </div>
+
+              {(showPlayerSearch || playerSearch) && (
+                <div style={{ position: 'relative', marginBottom: '8px' }}>
+                  <input
+                    type="search"
+                    autoFocus
+                    placeholder="Rechercher un joueur..."
+                    value={playerSearch}
+                    onChange={(e) => setPlayerSearch(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '6px 28px 6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--primary-color)',
+                      background: 'var(--input-bg)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.85rem',
+                      margin: 0
+                    }}
+                  />
+                  {playerSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setPlayerSearch('')}
+                      style={{
+                        position: 'absolute',
+                        right: '6px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        padding: '2px',
+                        display: 'flex',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+
               {data.players.length === 0 ? (
                 <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '16px' }}>Aucun joueur enregistré.</p>
               ) : (
                 <div className="checkbox-list" style={{ maxHeight: '180px', overflowY: 'auto' }}>
-                  {data.players.map(p => (
-                    <div key={p.id} className="checkbox-row">
-                      <input 
-                        type="checkbox" 
-                        id={`player-select-${p.id}`}
-                        checked={teamPlayers.includes(p.id)}
-                        onChange={(e) => handlePlayerCheckboxChange(p.id, e.target.checked)}
-                      />
-                      <label htmlFor={`player-select-${p.id}`}>{shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}</label>
-                    </div>
-                  ))}
+                  {data.players
+                    .filter(p => {
+                      if (!playerSearch.trim()) return true;
+                      const q = playerSearch.toLowerCase().trim();
+                      const name = `${p.firstName} ${p.lastName || ''} ${shortNamesMap[p.id] || ''}`.toLowerCase();
+                      return name.includes(q);
+                    })
+                    .map(p => (
+                      <div key={p.id} className="checkbox-row">
+                        <input 
+                          type="checkbox" 
+                          id={`player-select-${p.id}`}
+                          checked={teamPlayers.includes(p.id)}
+                          onChange={(e) => handlePlayerCheckboxChange(p.id, e.target.checked)}
+                        />
+                        <label htmlFor={`player-select-${p.id}`}>{shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}</label>
+                      </div>
+                    ))}
                 </div>
               )}
 
