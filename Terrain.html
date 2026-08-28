@@ -933,27 +933,41 @@
         // DESSIN DES TRACÉS TACTIQUES (ALGORITHME ULTRA-LISSÉ CHAIKIN + SPLINE)
         // =========================================================================
         function drawDrawings() {
-            // Algorithme de super-lissage (Filtrage des micro-bruits + Chaikin 2 passes)
+            // Algorithme de super-lissage intensif (Décimation spatiale + Filtre Gaussien 3 passes + Chaikin 3 passes)
             function smoothPoints(rawPts) {
                 if (!rawPts || rawPts.length < 3) return rawPts;
 
-                // 1. Échantillonnage propre pour éliminer les micro-tremblements
+                // 1. Décimation forte pour extraire l'intention du geste (pas de 20px à 35px)
                 let filtered = [rawPts[0]];
-                for (let i = 1; i < rawPts.length; i++) {
+                const totalDist = Math.hypot(rawPts[rawPts.length - 1].x - rawPts[0].x, rawPts[rawPts.length - 1].y - rawPts[0].y);
+                const step = Math.max(18, Math.min(36, totalDist / 8));
+
+                for (let i = 1; i < rawPts.length - 1; i++) {
                     const last = filtered[filtered.length - 1];
-                    if (Math.hypot(rawPts[i].x - last.x, rawPts[i].y - last.y) > 10) {
+                    if (Math.hypot(rawPts[i].x - last.x, rawPts[i].y - last.y) >= step) {
                         filtered.push(rawPts[i]);
                     }
                 }
-                if (filtered.length < 2) return rawPts;
-                if (filtered[filtered.length - 1] !== rawPts[rawPts.length - 1]) {
-                    filtered.push(rawPts[rawPts.length - 1]);
-                }
+                filtered.push(rawPts[rawPts.length - 1]);
+
                 if (filtered.length < 3) return filtered;
 
-                // 2. Lissage Chaikin (Corner cutting) : 2 itérations pour un rendu ultra-soyeux
+                // 2. Filtre gaussien spatial (3 passes) pour supprimer les angles vifs et tensions locales
+                for (let g = 0; g < 3; g++) {
+                    let blurred = [filtered[0]];
+                    for (let i = 1; i < filtered.length - 1; i++) {
+                        blurred.push({
+                            x: 0.25 * filtered[i - 1].x + 0.5 * filtered[i].x + 0.25 * filtered[i + 1].x,
+                            y: 0.25 * filtered[i - 1].y + 0.5 * filtered[i].y + 0.25 * filtered[i + 1].y
+                        });
+                    }
+                    blurred.push(filtered[filtered.length - 1]);
+                    filtered = blurred;
+                }
+
+                // 3. Lissage Chaikin (3 passes de découpe progressive des coins pour une rondeur parfaite)
                 let current = filtered;
-                for (let pass = 0; pass < 2; pass++) {
+                for (let pass = 0; pass < 3; pass++) {
                     let smoothed = [current[0]];
                     for (let i = 0; i < current.length - 1; i++) {
                         const p0 = current[i];
