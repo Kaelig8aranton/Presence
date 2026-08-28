@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ArrowLeft } from 'lucide-react';
+import { Plus, ArrowLeft, Calendar } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
 import { PositionBufferManager } from '../components/PositionBufferManager';
 import type { PlayerData } from '../types';
@@ -881,8 +881,9 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
               <div className="checkbox-list" style={{ marginTop: '8px' }}>
                 {penaltyHistory.map((p, idx) => (
                   <div key={idx} className="checkbox-row justify-between items-center" style={{ padding: '10px 14px' }}>
-                    <span style={{ fontSize: '0.9rem' }}>
-                      📅 <b>{p.date}</b> vs <b>{p.opponent}</b>
+                    <span style={{ fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <Calendar size={14} style={{ flexShrink: 0 }} />
+                      <b>{p.date}</b> vs <b>{p.opponent}</b>
                     </span>
                     <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.3)' }}>
                       🛑 {p.penalty === 'def' ? 'Exclusion déf.' : `${p.penalty} min`}
@@ -1054,8 +1055,9 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                       return (
                         <div key={ev.id} className="checkbox-row justify-between items-center" style={{ padding: '10px 14px' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            <span style={{ fontSize: '0.92rem', color: 'var(--text-primary)', fontWeight: '600' }}>
-                              📅 {ev.date} - {typeLabel}
+                            <span style={{ fontSize: '0.92rem', color: 'var(--text-primary)', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <Calendar size={14} style={{ flexShrink: 0 }} />
+                              {ev.date} - {typeLabel}
                             </span>
                             <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                               🕒 {ev.startTime} - {ev.endTime} {ev.lieu ? `• 📍 ${ev.lieu}` : ''}

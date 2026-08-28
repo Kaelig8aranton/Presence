@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { MatchModal } from './MatchModal';
 import { getDurationMinutes, formatMinutes, parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../utils/dateUtils';
 import type { EventData } from '../types';
-import { Search, X, ChevronRight, ChevronDown, Folder, FolderOpen } from 'lucide-react';
+import { Search, X, ChevronRight, ChevronDown, Folder, FolderOpen, Calendar } from 'lucide-react';
 import { parseComment, serializeComment } from '../utils/commentUtils';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { canViewVideo } from '../utils/videoVisibility';
@@ -1434,8 +1434,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
         <div style={{ background: 'var(--list-bg)', padding: '12px', borderRadius: '10px', marginBottom: '16px', border: '1px solid var(--surface-border)', fontSize: '0.9rem' }}>
           {getDaysDuration(event.date, event.dateEnd) > 1 && (
             <div style={{ marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 600, color: 'var(--primary-color)' }}>
-                📅 {formatEventDateRange(event.date, event.dateEnd)}
+              <span style={{ fontWeight: 600, color: 'var(--primary-color)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <Calendar size={14} style={{ flexShrink: 0 }} />
+                {formatEventDateRange(event.date, event.dateEnd)}
               </span>
               <span style={{
                 background: 'rgba(99, 102, 241, 0.2)',

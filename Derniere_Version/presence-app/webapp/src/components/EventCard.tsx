@@ -6,6 +6,7 @@ import { parseComment } from '../utils/commentUtils';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { canViewVideo } from '../utils/videoVisibility';
 
+import { Calendar } from 'lucide-react';
 import { parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../utils/dateUtils';
 
 interface EventCardProps {
@@ -190,7 +191,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
       >
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.85rem' }}>
           <span style={{ fontWeight: 'bold', color: isCanceled ? '#ef4444' : 'var(--primary-color)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            📅 {dateRangeFormatted}
+            <Calendar size={14} style={{ flexShrink: 0 }} />
+            {dateRangeFormatted}
             {daysCount > 1 && (
               <span style={{
                 background: 'rgba(99, 102, 241, 0.2)',
@@ -332,7 +334,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
             alignItems: 'center',
             gap: '6px'
           }}>
-            📅 {dateRangeFormatted}
+            <Calendar size={14} style={{ flexShrink: 0 }} />
+            {dateRangeFormatted}
             {daysCount > 1 && (
               <span style={{
                 background: isCanceled ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.28)',
@@ -640,8 +643,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
 
       <div style={{ borderTop: '1px solid var(--surface-border)', paddingTop: '12px', marginTop: '4px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-            {isFuture ? "📅 Réponses :" : "👥 Personnes présentes :"}
+          <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            {isFuture ? "👥 Réponses :" : "👥 Personnes présentes :"}
           </strong>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <span className="badge" style={{ background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)' }}>
