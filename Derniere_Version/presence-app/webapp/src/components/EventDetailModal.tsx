@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { MatchModal } from './MatchModal';
-import { getDurationMinutes, formatMinutes, parseLocalDateTime } from '../utils/dateUtils';
+import { getDurationMinutes, formatMinutes, parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../utils/dateUtils';
 import type { EventData } from '../types';
 import { Search, X, ChevronRight, ChevronDown, Folder, FolderOpen } from 'lucide-react';
 import { parseComment, serializeComment } from '../utils/commentUtils';
@@ -1432,7 +1432,25 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
         
         {/* Résumé de la durée */}
         <div style={{ background: 'var(--list-bg)', padding: '12px', borderRadius: '10px', marginBottom: '16px', border: '1px solid var(--surface-border)', fontSize: '0.9rem' }}>
-          <div>⏱️ Durée totale : <b>{formatMinutes(totalDuration)}</b></div>
+          {getDaysDuration(event.date, event.dateEnd) > 1 && (
+            <div style={{ marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 600, color: 'var(--primary-color)' }}>
+                📅 {formatEventDateRange(event.date, event.dateEnd)}
+              </span>
+              <span style={{
+                background: 'rgba(99, 102, 241, 0.2)',
+                color: '#818cf8',
+                border: '1px solid rgba(99, 102, 241, 0.4)',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                fontSize: '0.78rem',
+                fontWeight: 700
+              }}>
+                Événement sur {getDaysDuration(event.date, event.dateEnd)} jours
+              </span>
+            </div>
+          )}
+          <div>⏱️ Durée par journée : <b>{formatMinutes(totalDuration)}</b></div>
           <div>🏋️ Temps de sport : <b>{formatMinutes(sportDuration)}</b></div>
           {isMatchBased && (
             <div>🚗 Temps personnel (trajet, attente...) : <b>{formatMinutes(personalDuration)}</b></div>

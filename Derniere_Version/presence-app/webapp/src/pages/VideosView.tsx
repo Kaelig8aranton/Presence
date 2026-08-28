@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { canViewVideo } from '../utils/videoVisibility';
 import { TimelineScrubber } from '../components/TimelineScrubber';
 import { Film, Plus, Calendar, Video, Edit2, Trash2 } from 'lucide-react';
+import { getDaysDuration, formatEventDateRange } from '../utils/dateUtils';
 import type { EventData } from '../types';
 
 export const VideosView: React.FC<{ onClose: (e?: React.MouseEvent<HTMLButtonElement>) => void }> = ({ onClose }) => {
@@ -84,17 +85,6 @@ export const VideosView: React.FC<{ onClose: (e?: React.MouseEvent<HTMLButtonEle
     return () => window.removeEventListener('resize', handleResize);
   }, [activeTab]);
 
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return dateStr;
-      return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-    } catch {
-      return dateStr;
-    }
-  };
-
   const renderEventCard = (ev: EventData) => (
     <div key={ev.id} style={{
       background: '#141414',
@@ -108,7 +98,20 @@ export const VideosView: React.FC<{ onClose: (e?: React.MouseEvent<HTMLButtonEle
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#888', fontSize: '0.85rem' }}>
               <Calendar size={14} />
-              <span style={{ textTransform: 'capitalize' }}>{formatDate(ev.date)}</span>
+              <span style={{ textTransform: 'capitalize' }}>{formatEventDateRange(ev.date, ev.dateEnd)}</span>
+              {getDaysDuration(ev.date, ev.dateEnd) > 1 && (
+                <span style={{
+                  background: 'rgba(99, 102, 241, 0.2)',
+                  color: '#818cf8',
+                  border: '1px solid rgba(99, 102, 241, 0.4)',
+                  padding: '1px 5px',
+                  borderRadius: '4px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700
+                }}>
+                  {getDaysDuration(ev.date, ev.dateEnd)} jours
+                </span>
+              )}
             </div>
             <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#fff' }}>
               {ev.type} {ev.categorie ? `(${ev.categorie})` : ''}

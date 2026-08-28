@@ -76,6 +76,38 @@ export function getDurationMinutes(start: string, end: string): number {
   return d;
 }
 
+// Durée en jours d'un événement (ex: 2 pour un événement sur 2 jours)
+export function getDaysDuration(startDateStr: string, endDateStr?: string): number {
+  if (!startDateStr) return 1;
+  if (!endDateStr || endDateStr === startDateStr) return 1;
+  const start = parseLocalDate(startDateStr);
+  const end = parseLocalDate(endDateStr);
+  if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return 1;
+  const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  return diffDays > 1 ? diffDays : 1;
+}
+
+// Formatage d'une plage de dates (ex: "sam. 29 août" ou "sam. 29 août ➔ dim. 30 août")
+export function formatEventDateRange(startDateStr: string, endDateStr?: string): string {
+  if (!startDateStr) return '';
+  const dStart = parseLocalDate(startDateStr);
+  if (isNaN(dStart.getTime())) return startDateStr;
+  
+  const startFmt = dStart.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  
+  if (!endDateStr || endDateStr === startDateStr) {
+    return startFmt;
+  }
+  
+  const dEnd = parseLocalDate(endDateStr);
+  if (isNaN(dEnd.getTime()) || dEnd <= dStart) {
+    return startFmt;
+  }
+
+  const endFmt = dEnd.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${startFmt} ➔ ${endFmt}`;
+}
+
 // Formatage durée convivial (ex: 2 h 15 min)
 export function formatMinutes(mins: number): string {
   const h = Math.floor(mins / 60);

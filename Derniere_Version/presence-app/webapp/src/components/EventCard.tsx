@@ -6,7 +6,7 @@ import { parseComment } from '../utils/commentUtils';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { canViewVideo } from '../utils/videoVisibility';
 
-import { parseLocalDateTime } from '../utils/dateUtils';
+import { parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../utils/dateUtils';
 
 interface EventCardProps {
   event: EventData;
@@ -154,20 +154,11 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
     }
   }
 
-  // Déterminer si l'événement est dans le futur
-  const isFuture = parseLocalDateTime(event.date, event.startTime).getTime() > Date.now();
+  // Déterminer si l'événement est dans le futur (ou en cours pour les événements multi-jours)
+  const isFuture = parseLocalDateTime(event.dateEnd || event.date, event.endTime || event.startTime).getTime() > Date.now();
 
-  // Formater la date en français
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return dateStr;
-      return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-    } catch {
-      return dateStr;
-    }
-  };
+  const daysCount = getDaysDuration(event.date, event.dateEnd);
+  const dateRangeFormatted = formatEventDateRange(event.date, event.dateEnd);
 
   if (viewMode === 'compact') {
     return (
@@ -198,8 +189,21 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
         }}
       >
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.85rem' }}>
-          <span style={{ fontWeight: 'bold', color: isCanceled ? '#ef4444' : 'var(--primary-color)' }}>
-            📅 {formatDate(event.date)}
+          <span style={{ fontWeight: 'bold', color: isCanceled ? '#ef4444' : 'var(--primary-color)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            📅 {dateRangeFormatted}
+            {daysCount > 1 && (
+              <span style={{
+                background: 'rgba(99, 102, 241, 0.2)',
+                color: '#818cf8',
+                border: '1px solid rgba(99, 102, 241, 0.4)',
+                padding: '1px 5px',
+                borderRadius: '4px',
+                fontSize: '0.72rem',
+                fontWeight: 700
+              }}>
+                {daysCount} jours
+              </span>
+            )}
           </span>
           <span style={{ color: 'var(--text-secondary)' }}>
             ⏰ {event.startTime} - {event.endTime}
@@ -319,8 +323,30 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
     >
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', fontSize: '1rem' }}>
-          <span className="badge" style={{ background: isCanceled ? 'rgba(239, 68, 68, 0.15)' : 'var(--primary-color)', color: isCanceled ? '#ef4444' : '#fff', border: isCanceled ? '1px solid rgba(239, 68, 68, 0.3)' : 'none', fontWeight: 'bold' }}>
-            📅 {formatDate(event.date)}
+          <span className="badge" style={{
+            background: isCanceled ? 'rgba(239, 68, 68, 0.15)' : 'var(--primary-color)',
+            color: isCanceled ? '#ef4444' : '#fff',
+            border: isCanceled ? '1px solid rgba(239, 68, 68, 0.3)' : 'none',
+            fontWeight: 'bold',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}>
+            📅 {dateRangeFormatted}
+            {daysCount > 1 && (
+              <span style={{
+                background: isCanceled ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.28)',
+                color: '#fff',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                letterSpacing: '0.02em',
+                marginLeft: '2px'
+              }}>
+                {daysCount} jours
+              </span>
+            )}
           </span>
           <span style={{ color: 'var(--text-secondary)', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '8px' }}>
             ⏰ {event.startTime} - {event.endTime}
