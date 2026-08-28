@@ -744,7 +744,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                 }}
               >
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
-                  {teamName} (ne jouent pas) :
+                  {teamName} ({playersList.length} ne joue{playersList.length > 1 ? 'nt' : ''} pas) :
                 </span>
                 {playersList.map(p => {
                   const hasRetard = p.retard && p.retard > 0;
@@ -792,7 +792,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                 }}
               >
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
-                  {teamName} (absents) :
+                  {teamName} ({playersList.length} absent{playersList.length > 1 ? 's' : ''}) :
                 </span>
                 {playersList.map(p => (
                   <span 
