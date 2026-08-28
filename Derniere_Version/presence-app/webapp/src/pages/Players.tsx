@@ -44,7 +44,21 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
   const [swappingPlayerId, setSwappingPlayerId] = useState<string | null>(null);
   const [generatingTokenForPlayerId, setGeneratingTokenForPlayerId] = useState<string | null>(null);
 
-  const handleSendLoginTokenSms = async (player: PlayerData) => {
+  const formatPhoneForWhatsApp = (phone: string): string => {
+    let cleaned = (phone || '').replace(/[^0-9+]/g, '');
+    if (cleaned.startsWith('+')) {
+      cleaned = cleaned.substring(1);
+    } else if (cleaned.startsWith('00')) {
+      cleaned = cleaned.substring(2);
+    } else if (cleaned.startsWith('0') && cleaned.length === 10) {
+      cleaned = '33' + cleaned.substring(1);
+    }
+    return cleaned;
+  };
+
+  const isMobileDevice = () => /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+  const handleSendLoginTokenWhatsApp = async (player: PlayerData) => {
     if (!token) return;
     setGeneratingTokenForPlayerId(player.id);
     try {
@@ -60,20 +74,30 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
       const loginUrl = `${window.location.origin}/?token=${resData.token}`;
       const message = `Bonjour ${player.firstName}, voici ton lien d'accès sécurisé pour te connecter à ton compte Présence Hockey :\n${loginUrl}\nCe lien te permettra de te connecter directement et de définir ton mot de passe. (Lien sécurisé à usage unique)`;
 
-      // Nettoyer le numéro de téléphone pour le protocole SMS
-      const cleanPhone = (player.phone || '').replace(/[^0-9+]/g, '');
+      // Nettoyer le numéro de téléphone pour WhatsApp
+      const cleanPhone = formatPhoneForWhatsApp(player.phone || '');
 
       // Copier dans le presse-papier
       if (navigator.clipboard) {
         try { await navigator.clipboard.writeText(message); } catch(e) {}
       }
 
-      if (cleanPhone) {
-        // Déclencher l'application de messagerie SMS native
-        window.location.href = `sms:${cleanPhone}?body=${encodeURIComponent(message)}`;
-        alert(`Lien sécurisé généré avec succès pour ${player.firstName} !\nL'application de messagerie va s'ouvrir pour l'envoi au ${player.phone}.\n\n(Le message complet a également été copié dans votre presse-papier).`);
+      const isMobile = isMobileDevice();
+      const encodedMsg = encodeURIComponent(message);
+      let whatsappUrl = '';
+      if (isMobile) {
+        whatsappUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodedMsg}` : `https://api.whatsapp.com/send?text=${encodedMsg}`;
       } else {
-        alert(`Lien sécurisé généré avec succès pour ${player.firstName} :\n\n${loginUrl}\n\n(Aucun numéro de téléphone renseigné pour ce joueur : le message a été copié dans votre presse-papier pour envoi manuel).`);
+        whatsappUrl = cleanPhone ? `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMsg}` : `https://web.whatsapp.com/send?text=${encodedMsg}`;
+      }
+
+      const win = window.open(whatsappUrl, '_blank');
+      if (!win) window.location.href = whatsappUrl;
+
+      if (cleanPhone) {
+        alert(`Lien sécurisé généré avec succès pour ${player.firstName} !\nWhatsApp va s'ouvrir pour l'envoi au ${player.phone}.\n\n(Le message complet a également été copié dans votre presse-papier).`);
+      } else {
+        alert(`Lien sécurisé généré avec succès pour ${player.firstName} :\n\n${loginUrl}\n\n(Aucun numéro de téléphone renseigné : WhatsApp va s'ouvrir pour choisir un destinataire, et le message a été copié dans votre presse-papier).`);
       }
     } catch (err: any) {
       alert("Erreur : " + (err.message || err));
@@ -1064,7 +1088,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
           {user && user.role === 'admin' && (
             <div style={{ display: 'flex', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
               <button
-                onClick={() => handleSendLoginTokenSms(activePlayer)}
+                onClick={() => handleSendLoginTokenWhatsApp(activePlayer)}
                 disabled={generatingTokenForPlayerId === activePlayer.id}
                 style={{
                   display: 'flex',
@@ -1073,9 +1097,9 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                   gap: '6px',
                   padding: '10px 16px',
                   borderRadius: '8px',
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  color: '#10b981',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  background: 'rgba(37, 211, 102, 0.15)',
+                  color: '#25D366',
+                  border: '1px solid rgba(37, 211, 102, 0.3)',
                   fontWeight: 600,
                   cursor: 'pointer',
                   fontSize: '0.9rem',
@@ -1084,7 +1108,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                   margin: 0
                 }}
               >
-                {generatingTokenForPlayerId === activePlayer.id ? 'Génération du lien...' : '📱 Envoyer lien sécurisé (SMS)'}
+                {generatingTokenForPlayerId === activePlayer.id ? 'Génération du lien...' : '💬 Envoyer lien sécurisé (WhatsApp)'}
               </button>
             </div>
           )}

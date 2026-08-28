@@ -917,6 +917,20 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
     }
   };
 
+  const formatPhoneForWhatsApp = (phone: string): string => {
+    let cleaned = (phone || '').replace(/[^0-9+]/g, '');
+    if (cleaned.startsWith('+')) {
+      cleaned = cleaned.substring(1);
+    } else if (cleaned.startsWith('00')) {
+      cleaned = cleaned.substring(2);
+    } else if (cleaned.startsWith('0') && cleaned.length === 10) {
+      cleaned = '33' + cleaned.substring(1);
+    }
+    return cleaned;
+  };
+
+  const isMobileDevice = () => /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
   const handleSendLoginTokenForUser = async (u: any) => {
     try {
       const res = await fetch(`${API_URL}/users/${u.id}/generate-login-token`, {
@@ -932,7 +946,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
       const playerObj = data.players.find(p => p.id === u.player_id);
       const recipientName = playerObj ? playerObj.firstName : u.username;
       const phone = playerObj?.phone || '';
-      const cleanPhone = phone.replace(/[^0-9+]/g, '');
+      const cleanPhone = formatPhoneForWhatsApp(phone);
 
       const message = `Bonjour ${recipientName}, voici ton lien d'accès sécurisé pour te connecter à ton compte Présence Hockey :\n${loginUrl}\nCe lien te permettra de te connecter directement et de définir ton mot de passe. (Lien sécurisé à usage unique)`;
 
@@ -940,11 +954,22 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
         try { await navigator.clipboard.writeText(message); } catch(e) {}
       }
 
-      if (cleanPhone) {
-        window.location.href = `sms:${cleanPhone}?body=${encodeURIComponent(message)}`;
-        alert(`Lien sécurisé généré avec succès pour ${recipientName} !\nL'application de messagerie va s'ouvrir pour l'envoi au ${phone}.\n\n(Le message complet a également été copié dans votre presse-papier).`);
+      const isMobile = isMobileDevice();
+      const encodedMsg = encodeURIComponent(message);
+      let whatsappUrl = '';
+      if (isMobile) {
+        whatsappUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodedMsg}` : `https://api.whatsapp.com/send?text=${encodedMsg}`;
       } else {
-        alert(`Lien sécurisé généré avec succès pour ${recipientName} :\n\n${loginUrl}\n\n(Le message complet a été copié dans votre presse-papier pour envoi manuel).`);
+        whatsappUrl = cleanPhone ? `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMsg}` : `https://web.whatsapp.com/send?text=${encodedMsg}`;
+      }
+
+      const win = window.open(whatsappUrl, '_blank');
+      if (!win) window.location.href = whatsappUrl;
+
+      if (cleanPhone) {
+        alert(`Lien sécurisé généré avec succès pour ${recipientName} !\nWhatsApp va s'ouvrir pour l'envoi au ${phone}.\n\n(Le message complet a également été copié dans votre presse-papier).`);
+      } else {
+        alert(`Lien sécurisé généré avec succès pour ${recipientName} :\n\n${loginUrl}\n\n(Aucun numéro de téléphone renseigné : WhatsApp va s'ouvrir pour choisir un destinataire, et le message a été copié dans votre presse-papier).`);
       }
       fetchUsers();
     } catch (err: any) {
@@ -953,7 +978,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   };
 
   const handleSyncAllPlayers = async () => {
-    if (!window.confirm("Créer automatiquement un compte utilisateur pour tous les joueurs de la base qui n'en ont pas encore ?\n\n- Identifiant = prénom (ex: alex, antoine, etc.)\n- Mot de passe temporaire généré automatiquement\n- Vous pourrez leur envoyer leur lien SMS à tout moment.")) {
+    if (!window.confirm("Créer automatiquement un compte utilisateur pour tous les joueurs de la base qui n'en ont pas encore ?\n\n- Identifiant = prénom (ex: alex, antoine, etc.)\n- Mot de passe temporaire généré automatiquement\n- Vous pourrez leur envoyer leur lien WhatsApp à tout moment.")) {
       return;
     }
     setSyncingPlayers(true);
@@ -3263,10 +3288,10 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                                 )}
                                 <button 
                                   onClick={() => handleSendLoginTokenForUser(u)}
-                                  title="Génère un lien de connexion sécurisé à usage unique (SMS/invitation)"
-                                  style={{ fontSize: '0.8rem', padding: '4px 8px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}
+                                  title="Génère un lien de connexion sécurisé à usage unique (WhatsApp/invitation)"
+                                  style={{ fontSize: '0.8rem', padding: '4px 8px', background: 'rgba(37, 211, 102, 0.15)', color: '#25D366', border: '1px solid rgba(37, 211, 102, 0.3)' }}
                                 >
-                                  📱 Lien SMS
+                                  💬 Lien WhatsApp
                                 </button>
                                 <button 
                                   onClick={() => handleResetPassword(u.id, u.username)}
