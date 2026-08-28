@@ -376,9 +376,9 @@
 
             scaleFactor = isLandscape ? (canvas.width / courtLength) : (canvas.width / courtWidth);
 
-            document.getElementById('orientation-indicator').textContent = isLandscape 
-                ? 'Vue Paysage (25m × 15m)' 
-                : 'Vue Portrait (15m × 25m)';
+            if (currentMode === 'auto') {
+                updateAutoPositions();
+            }
 
             render();
         }
@@ -1275,13 +1275,16 @@
             }
         }
 
-        // Démarrage
+        // Démarrage sécurisé au chargement
         function init() {
-            initPlayers();
             resizeCanvas();
+            initPlayers();
+            render();
         }
 
-        window.onload = init;
+        window.addEventListener('DOMContentLoaded', init);
+        window.addEventListener('load', init);
+        init();
     </script>
 </body>
 </html>
