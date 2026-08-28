@@ -930,19 +930,60 @@
         }
 
         // =========================================================================
-        // DESSIN DES TRACÉS TACTIQUES (TRAJECTOIRES MULTI-COURBES FLUIDEMENT LISSÉES)
+        // DESSIN DES TRACÉS TACTIQUES (ALGORITHME ULTRA-LISSÉ CHAIKIN + SPLINE)
         // =========================================================================
         function drawDrawings() {
+            // Algorithme de super-lissage (Filtrage des micro-bruits + Chaikin 2 passes)
+            function smoothPoints(rawPts) {
+                if (!rawPts || rawPts.length < 3) return rawPts;
+
+                // 1. Échantillonnage propre pour éliminer les micro-tremblements
+                let filtered = [rawPts[0]];
+                for (let i = 1; i < rawPts.length; i++) {
+                    const last = filtered[filtered.length - 1];
+                    if (Math.hypot(rawPts[i].x - last.x, rawPts[i].y - last.y) > 10) {
+                        filtered.push(rawPts[i]);
+                    }
+                }
+                if (filtered.length < 2) return rawPts;
+                if (filtered[filtered.length - 1] !== rawPts[rawPts.length - 1]) {
+                    filtered.push(rawPts[rawPts.length - 1]);
+                }
+                if (filtered.length < 3) return filtered;
+
+                // 2. Lissage Chaikin (Corner cutting) : 2 itérations pour un rendu ultra-soyeux
+                let current = filtered;
+                for (let pass = 0; pass < 2; pass++) {
+                    let smoothed = [current[0]];
+                    for (let i = 0; i < current.length - 1; i++) {
+                        const p0 = current[i];
+                        const p1 = current[i + 1];
+                        smoothed.push({
+                            x: 0.75 * p0.x + 0.25 * p1.x,
+                            y: 0.75 * p0.y + 0.25 * p1.y
+                        });
+                        smoothed.push({
+                            x: 0.25 * p0.x + 0.75 * p1.x,
+                            y: 0.25 * p0.y + 0.75 * p1.y
+                        });
+                    }
+                    smoothed.push(current[current.length - 1]);
+                    current = smoothed;
+                }
+                return current;
+            }
+
             function drawCurvedArrow(d, isDashed) {
                 if (!d.points || d.points.length < 2) return;
 
-                // Conversion de tous les points de la trajectoire en pixels
-                const pts = d.points.map(pt => courtToPixel(pt.x, pt.y));
+                // Conversion et lissage des points en pixels
+                const rawPixels = d.points.map(pt => courtToPixel(pt.x, pt.y));
+                const pts = isDashed ? rawPixels : smoothPoints(rawPixels);
 
                 ctx.save();
                 ctx.strokeStyle = d.color || '#f59e0b';
                 ctx.fillStyle = d.color || '#f59e0b';
-                ctx.lineWidth = 3;
+                ctx.lineWidth = 3.2;
                 ctx.lineCap = 'round';
                 ctx.lineJoin = 'round';
 
@@ -957,8 +998,6 @@
                 if (pts.length === 2) {
                     ctx.lineTo(pts[1].x, pts[1].y);
                 } else {
-                    // Lissage fluide continu (spline quadratique par les milieux)
-                    // Permet de suivre fidèlement toutes les courbes, virages en S et serpentines sans cassure
                     for (let i = 1; i < pts.length - 1; i++) {
                         const xc = (pts[i].x + pts[i + 1].x) / 2;
                         const yc = (pts[i].y + pts[i + 1].y) / 2;
@@ -970,18 +1009,18 @@
                 }
                 ctx.stroke();
 
-                // Pointe de flèche orientée dans la direction finale
+                // Pointe de flèche
                 const last = pts[pts.length - 1];
                 let prev = pts[pts.length - 2];
                 for (let i = pts.length - 2; i >= 0; i--) {
-                    if (Math.hypot(last.x - pts[i].x, last.y - pts[i].y) > 4) {
+                    if (Math.hypot(last.x - pts[i].x, last.y - pts[i].y) > 6) {
                         prev = pts[i];
                         break;
                     }
                 }
 
                 const angle = Math.atan2(last.y - prev.y, last.x - prev.x);
-                const headlen = 13;
+                const headlen = 14;
 
                 ctx.setLineDash([]);
                 ctx.beginPath();
