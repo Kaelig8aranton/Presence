@@ -917,6 +917,29 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
     }
   };
 
+  const handleClearMustChangePassword = async (userId: string, username: string) => {
+    if (!window.confirm(`Considérer le mot de passe actuel de ${username} comme définitif (retirer l'obligation de le changer) ?`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_URL}/auth/users/${userId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ mustChangePassword: false })
+      });
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(resData.error || "Erreur lors de la mise à jour");
+      }
+      fetchUsers();
+    } catch (err: any) {
+      alert("Erreur : " + err.message);
+    }
+  };
+
   const formatPhoneForWhatsApp = (phone: string): string => {
     let cleaned = (phone || '').replace(/[^0-9+]/g, '');
     if (cleaned.startsWith('+')) {
@@ -3233,7 +3256,28 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                                   🔒 Compte bloqué (200 erreurs journalières)
                                 </span>
                               ) : u.must_change_password ? (
-                                <span style={{ color: '#f59e0b', fontStyle: 'italic' }}>⚠️ Mot de passe temporaire — doit être changé par l'utilisateur</span>
+                                <span style={{ color: '#f59e0b', fontStyle: 'italic', display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  ⚠️ Mot de passe temporaire — doit être changé par l'utilisateur
+                                  {user?.role === 'admin' && (
+                                    <button
+                                      onClick={() => handleClearMustChangePassword(u.id, u.username)}
+                                      title="Considérer le mot de passe actuel comme définitif (retirer l'obligation de le changer)"
+                                      style={{
+                                        fontSize: '0.72rem',
+                                        padding: '2px 6px',
+                                        background: 'rgba(245, 158, 11, 0.15)',
+                                        color: '#f59e0b',
+                                        border: '1px solid rgba(245, 158, 11, 0.4)',
+                                        borderRadius: '4px',
+                                        cursor: 'pointer',
+                                        fontStyle: 'normal',
+                                        margin: 0
+                                      }}
+                                    >
+                                      ✓ Valider mdp actuel
+                                    </button>
+                                  )}
+                                </span>
                               ) : (
                                 <span>Mot de passe défini (non consultable, cf. politique de sécurité)</span>
                               )}

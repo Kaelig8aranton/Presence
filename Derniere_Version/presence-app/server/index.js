@@ -937,6 +937,11 @@ app.put('/api/auth/users/:id', authenticateToken, requireAdmin, async (req, res)
       await db.run('UPDATE users SET player_id = ? WHERE id = ?', [playerId || null, id]);
     }
 
+    if (req.body.mustChangePassword !== undefined || req.body.must_change_password !== undefined) {
+      const val = (req.body.mustChangePassword ?? req.body.must_change_password) ? 1 : 0;
+      await db.run('UPDATE users SET must_change_password = ? WHERE id = ?', [val, id]);
+    }
+
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -1004,9 +1009,6 @@ app.post('/api/users/:id/generate-login-token', authenticateToken, requireAdmin,
       INSERT INTO login_tokens (token, user_id, expires_at)
       VALUES (?, ?, ?)
     `, [token, user.id, expiresAt]);
-
-    // Forcer must_change_password = 1 pour qu'il soit invité à définir son mot de passe lors de la première connexion
-    await db.run('UPDATE users SET must_change_password = 1 WHERE id = ?', [user.id]);
 
     await logAction(db, req.user.id, req.user.username, 'GENERATE_LOGIN_TOKEN', 'user', user.id, null, { username: user.username });
 
@@ -1095,7 +1097,6 @@ app.post('/api/players/:id/generate-login-token', authenticateToken, requireAdmi
       VALUES (?, ?, ?)
     `, [token, user.id, expiresAt]);
 
-    await db.run('UPDATE users SET must_change_password = 1 WHERE id = ?', [user.id]);
     await logAction(db, req.user.id, req.user.username, 'GENERATE_LOGIN_TOKEN', 'player', playerId, null, { username: user.username });
 
     res.json({ success: true, token, username: user.username, phone: player.phone, firstName: player.first_name });
@@ -1151,6 +1152,9 @@ app.post('/api/auth/consume-login-token', async (req, res) => {
     // Marquer le token comme consommé (usage unique immédiat)
     await db.run(`UPDATE login_tokens SET used_at = datetime('now') WHERE token = ?`, [token]);
 
+    // Forcer le changement de mot de passe lors de la connexion effective par lien magique
+    await db.run(`UPDATE users SET must_change_password = 1 WHERE id = ?`, [loginToken.id]);
+
     // Générer la session JWT
     const jwtPayload = {
       id: loginToken.id,
@@ -1158,7 +1162,7 @@ app.post('/api/auth/consume-login-token', async (req, res) => {
       role: loginToken.role,
       playerId: loginToken.player_id,
       isSuperAdmin: !!loginToken.is_super_admin,
-      mustChangePassword: !!loginToken.must_change_password,
+      mustChangePassword: true,
       tokenVersion: loginToken.token_version || 0
     };
 
@@ -1174,7 +1178,7 @@ app.post('/api/auth/consume-login-token', async (req, res) => {
         role: loginToken.role,
         playerId: loginToken.player_id,
         isSuperAdmin: !!loginToken.is_super_admin,
-        mustChangePassword: !!loginToken.must_change_password
+        mustChangePassword: true
       }
     });
   } catch (error) {
