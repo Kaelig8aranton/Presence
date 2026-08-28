@@ -642,13 +642,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
       )}
 
       <div style={{ borderTop: '1px solid var(--surface-border)', paddingTop: '12px', marginTop: '4px' }}>
-        <div style={{ display: 'flex', justifyContent: isFuture ? 'flex-end' : 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          {!isFuture && (
-            <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              👥 Personnes présentes :
-            </strong>
-          )}
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginLeft: isFuture ? 'auto' : undefined }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <span className="badge" style={{ background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)' }}>
               {presentsCount} présent{presentsCount > 1 ? 's' : ''}
             </span>
