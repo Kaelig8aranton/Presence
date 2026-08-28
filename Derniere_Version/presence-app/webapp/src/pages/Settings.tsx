@@ -3848,16 +3848,13 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                 <div style={{ background: 'var(--surface-color)', padding: '16px', borderRadius: '8px', border: '1px solid var(--surface-border)' }}>
                   <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', margin: '0 0 8px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Database size={16} style={{ color: '#3b82f6' }} />
-                    Hébergement
+                    Hébergement & Infrastructure
                   </h4>
                   <p style={{ margin: '0 0 4px 0' }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>Hébergeur :</strong> OVH SAS
+                    <strong style={{ color: 'var(--text-primary)' }}>Hébergement :</strong> Auto-hébergement (Serveur privé dédié administré par Kaëlig Baranton)
                   </p>
                   <p style={{ margin: '0 0 4px 0' }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>Adresse :</strong> 2 rue Kellermann, 59100 Roubaix, France
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>Site web :</strong> <a href="https://www.ovhcloud.com" target="_blank" rel="noreferrer" style={{ color: 'var(--primary-color)' }}>www.ovhcloud.com</a>
+                    <strong style={{ color: 'var(--text-primary)' }}>Gestionnaire de nom de domaine / DNS :</strong> OVH SAS (2 rue Kellermann, 59100 Roubaix, France - <a href="https://www.ovhcloud.com" target="_blank" rel="noreferrer" style={{ color: 'var(--primary-color)' }}>www.ovhcloud.com</a>)
                   </p>
                 </div>
 
