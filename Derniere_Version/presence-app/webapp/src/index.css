@@ -318,6 +318,24 @@ h2 {
   color: var(--text-primary);
 }
 
+@media (max-width: 640px) {
+  .modal-content {
+    padding: 14px 10px;
+    width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+    border-radius: 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .modal-content {
+    padding: 12px 6px;
+    width: calc(100vw - 8px);
+    max-width: calc(100vw - 8px);
+    border-radius: 10px;
+  }
+}
+
 .modal[style*="display: flex"] .modal-content {
   transform: translateY(0) scale(1);
 }

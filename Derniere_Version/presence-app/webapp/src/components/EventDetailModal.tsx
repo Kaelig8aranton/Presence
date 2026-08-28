@@ -1339,7 +1339,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
       <div className="modal-backdrop" onClick={handleCloseModal}></div>
       <div 
         className="modal-content" 
-        style={{ width: '90vw', maxWidth: '1000px', maxHeight: '90vh' }}
+        style={{ width: 'min(98vw, 1000px)', maxHeight: '92vh' }}
         onClick={() => {
           // Cliquer sur le fond de la modale réinitialise la sélection d'échange,
           // sauf si on clique sur un joueur d'entraînement (où stopPropagation est géré).
@@ -1733,11 +1733,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                     {/* Liste des joueurs de l'équipe (Fichiers Finder) */}
                     {isExpanded && (
                       <div style={{
-                        paddingLeft: '4px',
+                        paddingLeft: '2px',
                         marginTop: '4px',
                         marginBottom: '6px',
                         borderLeft: '1px solid var(--hover-bg)',
-                        marginLeft: '4px'
+                        marginLeft: '2px'
                       }}>
                         {playersInTeam.length === 0 ? (
                           <div style={{ padding: '8px 12px', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
@@ -1752,6 +1752,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   const isAbsent = joueursAbsents.includes(player.id);
                                   const isNotPlaying = joueursNonJoueurs.includes(player.id);
                                   const isUnknown = !isPresent && !isAbsent && !isNotPlaying;
+                                  const isCoach = !!team.coaches?.includes(player.id);
 
                                   return (
                                     <div 
@@ -1759,97 +1760,107 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                       className="checkbox-row" 
                                       style={{ 
                                         display: 'flex', 
-                                        alignItems: 'center',
-                                        background: isPresent ? 'rgba(34, 197, 94, 0.05)' : (isAbsent ? 'rgba(239, 68, 68, 0.05)' : (isNotPlaying ? 'rgba(168, 85, 247, 0.05)' : 'transparent')),
+                                        flexDirection: 'column',
+                                        justifyContent: 'center',
+                                        background: isCoach 
+                                          ? (isPresent ? 'rgba(34, 197, 94, 0.08)' : (isAbsent ? 'rgba(239, 68, 68, 0.08)' : (isNotPlaying ? 'rgba(168, 85, 247, 0.12)' : 'rgba(139, 92, 246, 0.10)')))
+                                          : (isPresent ? 'rgba(34, 197, 94, 0.05)' : (isAbsent ? 'rgba(239, 68, 68, 0.05)' : (isNotPlaying ? 'rgba(168, 85, 247, 0.05)' : 'transparent'))),
+                                        borderLeft: isCoach ? '3px solid #8b5cf6' : '3px solid transparent',
                                         borderBottom: '1px solid var(--hover-bg)',
-                                        padding: '6px 4px',
-                                        gap: '6px',
-                                        width: '100%',
-                                        flexWrap: 'wrap'
+                                        padding: '5px 4px',
+                                        width: '100%'
                                       }}
                                     >
-                                      {isFuture ? (
-                                        <div style={{ 
-                                           display: 'flex', 
-                                           border: '1px solid var(--surface-border)', 
-                                           borderRadius: '8px', 
-                                           overflow: 'hidden', 
-                                           height: '36px', 
-                                           minWidth: '200px', 
-                                           background: 'var(--list-bg)',
-                                           flexShrink: 0
-                                         }}>
-                                         <button
-                                           type="button"
-                                           onClick={() => handlePlayerRsvpChange(player.id, 'present')}
-                                           style={{
-                                             flex: 1, padding: 0, border: 'none',
-                                             background: (isPresent || isNotPlaying) ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
-                                             color: (isPresent || isNotPlaying) ? '#4ade80' : 'var(--text-secondary)',
-                                             fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer',
-                                             borderRight: '1px solid var(--surface-border)'
-                                           }}
-                                         >P</button>
-                                         <button
-                                           type="button"
-                                           onClick={() => handlePlayerRsvpChange(player.id, 'unknown')}
-                                           style={{
-                                             flex: 1, padding: 0, border: 'none',
-                                             background: isUnknown ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-                                             color: isUnknown ? '#60a5fa' : 'var(--text-secondary)',
-                                             fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer',
-                                             borderRight: '1px solid var(--surface-border)'
-                                           }}
-                                         >?</button>
-                                         <button
-                                           type="button"
-                                           onClick={() => handlePlayerRsvpChange(player.id, 'absent')}
-                                           style={{
-                                             flex: 1, padding: 0, border: 'none',
-                                             background: isAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
-                                             color: isAbsent ? '#f87171' : 'var(--text-secondary)',
-                                             fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer'
-                                           }}
-                                         >A</button>
-                                        </div>
-                                      ) : (
-                                        <input 
-                                          type="checkbox" 
-                                          id={`player-pres-team-${player.id}`}
-                                          checked={isPresent || isNotPlaying}
-                                          onChange={(e) => handlePlayerChange(player.id, e.target.checked)}
-                                          style={{ margin: 0, flexShrink: 0 }}
-                                        />
-                                      )}
-                                      
-                                      <label htmlFor={!isFuture ? `player-pres-team-${player.id}` : undefined} style={{ 
-                                        margin: 0, 
-                                        cursor: !isFuture ? 'pointer' : 'default', 
-                                        fontSize: '0.85rem',
-                                        flex: 1,
-                                        minWidth: '40px',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        flexWrap: 'wrap',
-                                        gap: '4px'
-                                      }}>
-                                        <span>{shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}</span>
-                                        {team.coaches?.includes(player.id) && (
-                                          <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.15)', color: '#a78bfa', border: '1px solid rgba(139, 92, 246, 0.3)', fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', lineHeight: '1.2' }}>
-                                            Coach
-                                          </span>
+                                      {/* Ligne 1 : Boutons P/?/A + Prénom */}
+                                      <div style={{ display: 'flex', alignItems: 'center', width: '100%', gap: '12px' }}>
+                                        {isFuture ? (
+                                          <div style={{ 
+                                             display: 'flex', 
+                                             border: '1px solid var(--surface-border)', 
+                                             borderRadius: '8px', 
+                                             overflow: 'hidden', 
+                                             height: '38px', 
+                                             width: 'clamp(140px, 38vw, 175px)', 
+                                             background: 'var(--list-bg)',
+                                             flexShrink: 0
+                                           }}>
+                                           <button
+                                             type="button"
+                                             onClick={() => handlePlayerRsvpChange(player.id, 'present')}
+                                             style={{
+                                               flex: 1, padding: 0, border: 'none',
+                                               background: (isPresent || isNotPlaying) ? 'rgba(34, 197, 94, 0.25)' : 'transparent',
+                                               color: (isPresent || isNotPlaying) ? '#4ade80' : 'var(--text-secondary)',
+                                               fontSize: '1rem', fontWeight: 'bold', cursor: 'pointer',
+                                               borderRight: '1px solid var(--surface-border)'
+                                             }}
+                                           >P</button>
+                                           <button
+                                             type="button"
+                                             onClick={() => handlePlayerRsvpChange(player.id, 'unknown')}
+                                             style={{
+                                               flex: 1, padding: 0, border: 'none',
+                                               background: isUnknown ? 'rgba(59, 130, 246, 0.25)' : 'transparent',
+                                               color: isUnknown ? '#60a5fa' : 'var(--text-secondary)',
+                                               fontSize: '1rem', fontWeight: 'bold', cursor: 'pointer',
+                                               borderRight: '1px solid var(--surface-border)'
+                                             }}
+                                           >?</button>
+                                           <button
+                                             type="button"
+                                             onClick={() => handlePlayerRsvpChange(player.id, 'absent')}
+                                             style={{
+                                               flex: 1, padding: 0, border: 'none',
+                                               background: isAbsent ? 'rgba(239, 68, 68, 0.25)' : 'transparent',
+                                               color: isAbsent ? '#f87171' : 'var(--text-secondary)',
+                                               fontSize: '1rem', fontWeight: 'bold', cursor: 'pointer'
+                                             }}
+                                           >A</button>
+                                          </div>
+                                        ) : (
+                                          <input 
+                                            type="checkbox" 
+                                            id={`player-pres-team-${player.id}`}
+                                            checked={isPresent || isNotPlaying}
+                                            onChange={(e) => handlePlayerChange(player.id, e.target.checked)}
+                                            style={{ margin: 0, width: '22px', height: '22px', flexShrink: 0 }}
+                                          />
                                         )}
-                                      </label>
+                                        
+                                        <label htmlFor={!isFuture ? `player-pres-team-${player.id}` : undefined} style={{ 
+                                          margin: 0, 
+                                          cursor: !isFuture ? 'pointer' : 'default', 
+                                          fontSize: 'clamp(1.05rem, 3.2vw, 1.2rem)',
+                                          fontWeight: '600',
+                                          color: isCoach ? '#c084fc' : 'var(--text-primary)',
+                                          flex: 1,
+                                          minWidth: 0,
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          overflow: 'hidden'
+                                        }}>
+                                          <span style={{ 
+                                            whiteSpace: 'nowrap', 
+                                            overflow: 'hidden', 
+                                            textOverflow: 'ellipsis' 
+                                          }}>
+                                            {shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}
+                                          </span>
+                                        </label>
+                                      </div>
 
+                                      {/* Ligne 2 : Retard / Départ / NJP (dès le bord gauche, espace réservé en continu pour éviter tout décalage) */}
                                       <div style={{ 
                                         display: 'flex', 
                                         alignItems: 'center', 
-                                        gap: '4px', 
+                                        gap: '12px', 
+                                        paddingLeft: '4px',
+                                        height: '28px',
                                         visibility: (isPresent || isNotPlaying) ? 'visible' : 'hidden',
-                                        flexShrink: 0
+                                        marginTop: '4px'
                                       }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                          <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>Ret:</span>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Retard :</span>
                                           <input
                                             type="number"
                                             min="0"
@@ -1857,26 +1868,31 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                             onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
                                             placeholder="0"
                                             style={{ 
-                                              width: '32px', padding: '1px 2px', fontSize: '0.7rem', 
+                                              width: '36px', padding: '2px 4px', fontSize: '0.8rem', 
                                               borderRadius: '4px', border: '1px solid var(--surface-border)', 
-                                              background: 'var(--hover-bg)', color: 'var(--text-primary)', marginBottom: 0
+                                              background: 'var(--hover-bg)', color: 'var(--text-primary)', marginBottom: 0,
+                                              textAlign: 'center'
                                             }}
                                           />
+                                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>min</span>
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                          <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>Dép:</span>
+
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Départ :</span>
                                           <input
                                             type="time"
                                             value={departAnticipes[player.id] || event.endTime}
                                             onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
                                             style={{ 
-                                              padding: '1px 2px', fontSize: '0.7rem', borderRadius: '4px', 
+                                              padding: '2px 4px', fontSize: '0.8rem', borderRadius: '4px', 
                                               border: '1px solid var(--surface-border)', background: 'var(--hover-bg)', 
-                                              color: 'var(--text-primary)', marginBottom: 0, width: '60px'
+                                              color: 'var(--text-primary)', marginBottom: 0, width: '62px',
+                                              textAlign: 'center'
                                             }}
                                           />
                                         </div>
-                                        <label style={{ display: 'flex', alignItems: 'center', gap: '2px', fontSize: '0.65rem', color: 'var(--text-secondary)', cursor: 'pointer', margin: 0, marginLeft: '2px' }} title="Ne joue pas">
+
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer', margin: 0, whiteSpace: 'nowrap' }} title="Ne joue pas">
                                           <input 
                                             type="checkbox"
                                             checked={isNotPlaying}
@@ -1966,11 +1982,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                     {/* Liste des joueurs sans équipe (Fichiers Finder) */}
                     {isExpanded && (
                       <div style={{
-                        paddingLeft: '4px',
+                        paddingLeft: '2px',
                         marginTop: '4px',
                         marginBottom: '6px',
                         borderLeft: '1px solid var(--hover-bg)',
-                        marginLeft: '4px'
+                        marginLeft: '2px'
                       }}>
                         <div className="checkbox-list" style={{ marginBottom: 0 }}>
                           {unassignedPlayers
@@ -1980,98 +1996,114 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                               const isAbsent = joueursAbsents.includes(player.id);
                               const isNotPlaying = joueursNonJoueurs.includes(player.id);
                               const isUnknown = !isPresent && !isAbsent && !isNotPlaying;
+                              const isCoach = data.teams.some(t => t.coaches?.includes(player.id));
                               return (
                                 <div 
                                   key={player.id} 
                                   className="checkbox-row" 
                                   style={{ 
                                     display: 'flex', 
-                                    alignItems: 'center',
-                                    background: isPresent ? 'rgba(34, 197, 94, 0.05)' : (isAbsent ? 'rgba(239, 68, 68, 0.05)' : (isNotPlaying ? 'rgba(168, 85, 247, 0.05)' : 'transparent')),
+                                    flexDirection: 'column',
+                                    justifyContent: 'center',
+                                    background: isCoach 
+                                      ? (isPresent ? 'rgba(34, 197, 94, 0.08)' : (isAbsent ? 'rgba(239, 68, 68, 0.08)' : (isNotPlaying ? 'rgba(168, 85, 247, 0.12)' : 'rgba(139, 92, 246, 0.10)')))
+                                      : (isPresent ? 'rgba(34, 197, 94, 0.05)' : (isAbsent ? 'rgba(239, 68, 68, 0.05)' : (isNotPlaying ? 'rgba(168, 85, 247, 0.05)' : 'transparent'))),
+                                    borderLeft: isCoach ? '3px solid #8b5cf6' : '3px solid transparent',
                                     borderBottom: '1px solid var(--hover-bg)',
-                                    padding: '6px 4px',
-                                    gap: '6px',
-                                    width: '100%',
-                                    flexWrap: 'wrap'
+                                    padding: '5px 4px',
+                                    width: '100%'
                                   }}
                                 >
-                                  {isFuture ? (
-                                    <div style={{ 
-                                       display: 'flex', 
-                                       border: '1px solid var(--surface-border)', 
-                                       borderRadius: '8px', 
-                                       overflow: 'hidden', 
-                                       height: '36px', 
-                                       minWidth: '200px', 
-                                       background: 'var(--list-bg)',
-                                       flexShrink: 0
-                                     }}>
-                                     <button
-                                       type="button"
-                                       onClick={() => handlePlayerRsvpChange(player.id, 'present')}
-                                       style={{
-                                         flex: 1, padding: 0, border: 'none',
-                                         background: (isPresent || isNotPlaying) ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
-                                         color: (isPresent || isNotPlaying) ? '#4ade80' : 'var(--text-secondary)',
-                                         fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer',
-                                         borderRight: '1px solid var(--surface-border)'
-                                       }}
-                                     >P</button>
-                                     <button
-                                       type="button"
-                                       onClick={() => handlePlayerRsvpChange(player.id, 'unknown')}
-                                       style={{
-                                         flex: 1, padding: 0, border: 'none',
-                                         background: isUnknown ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-                                         color: isUnknown ? '#60a5fa' : 'var(--text-secondary)',
-                                         fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer',
-                                         borderRight: '1px solid var(--surface-border)'
-                                       }}
-                                     >?</button>
-                                     <button
-                                       type="button"
-                                       onClick={() => handlePlayerRsvpChange(player.id, 'absent')}
-                                       style={{
-                                         flex: 1, padding: 0, border: 'none',
-                                         background: isAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
-                                         color: isAbsent ? '#f87171' : 'var(--text-secondary)',
-                                         fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer'
-                                       }}
-                                     >A</button>
-                                    </div>
-                                  ) : (
-                                    <input 
-                                      type="checkbox" 
-                                      id={`player-pres-unassigned-${player.id}`}
-                                      checked={isPresent || isNotPlaying}
-                                      onChange={(e) => handlePlayerChange(player.id, e.target.checked)}
-                                      style={{ margin: 0, flexShrink: 0 }}
-                                    />
-                                  )}
-                                  
-                                  <label htmlFor={!isFuture ? `player-pres-unassigned-${player.id}` : undefined} style={{ 
-                                    margin: 0, 
-                                    cursor: !isFuture ? 'pointer' : 'default', 
-                                    fontSize: '0.85rem',
-                                    flex: 1,
-                                    minWidth: '40px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    flexWrap: 'wrap',
-                                    gap: '4px'
-                                  }}>
-                                    <span>{shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}</span>
-                                  </label>
+                                  {/* Ligne 1 : Boutons P/?/A + Prénom */}
+                                  <div style={{ display: 'flex', alignItems: 'center', width: '100%', gap: '12px' }}>
+                                    {isFuture ? (
+                                      <div style={{ 
+                                         display: 'flex', 
+                                         border: '1px solid var(--surface-border)', 
+                                         borderRadius: '8px', 
+                                         overflow: 'hidden', 
+                                         height: '38px', 
+                                         width: 'clamp(140px, 38vw, 175px)', 
+                                         background: 'var(--list-bg)',
+                                         flexShrink: 0
+                                       }}>
+                                       <button
+                                         type="button"
+                                         onClick={() => handlePlayerRsvpChange(player.id, 'present')}
+                                         style={{
+                                           flex: 1, padding: 0, border: 'none',
+                                           background: (isPresent || isNotPlaying) ? 'rgba(34, 197, 94, 0.25)' : 'transparent',
+                                           color: (isPresent || isNotPlaying) ? '#4ade80' : 'var(--text-secondary)',
+                                           fontSize: '1rem', fontWeight: 'bold', cursor: 'pointer',
+                                           borderRight: '1px solid var(--surface-border)'
+                                         }}
+                                       >P</button>
+                                       <button
+                                         type="button"
+                                         onClick={() => handlePlayerRsvpChange(player.id, 'unknown')}
+                                         style={{
+                                           flex: 1, padding: 0, border: 'none',
+                                           background: isUnknown ? 'rgba(59, 130, 246, 0.25)' : 'transparent',
+                                           color: isUnknown ? '#60a5fa' : 'var(--text-secondary)',
+                                           fontSize: '1rem', fontWeight: 'bold', cursor: 'pointer',
+                                           borderRight: '1px solid var(--surface-border)'
+                                         }}
+                                       >?</button>
+                                       <button
+                                         type="button"
+                                         onClick={() => handlePlayerRsvpChange(player.id, 'absent')}
+                                         style={{
+                                           flex: 1, padding: 0, border: 'none',
+                                           background: isAbsent ? 'rgba(239, 68, 68, 0.25)' : 'transparent',
+                                           color: isAbsent ? '#f87171' : 'var(--text-secondary)',
+                                           fontSize: '1rem', fontWeight: 'bold', cursor: 'pointer'
+                                         }}
+                                       >A</button>
+                                      </div>
+                                    ) : (
+                                      <input 
+                                        type="checkbox" 
+                                        id={`player-pres-unassigned-${player.id}`}
+                                        checked={isPresent || isNotPlaying}
+                                        onChange={(e) => handlePlayerChange(player.id, e.target.checked)}
+                                        style={{ margin: 0, width: '22px', height: '22px', flexShrink: 0 }}
+                                      />
+                                    )}
+                                    
+                                    <label htmlFor={!isFuture ? `player-pres-unassigned-${player.id}` : undefined} style={{ 
+                                      margin: 0, 
+                                      cursor: !isFuture ? 'pointer' : 'default', 
+                                      fontSize: 'clamp(1.05rem, 3.2vw, 1.2rem)',
+                                      fontWeight: '600',
+                                      color: isCoach ? '#c084fc' : 'var(--text-primary)',
+                                      flex: 1,
+                                      minWidth: 0,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      overflow: 'hidden'
+                                    }}>
+                                      <span style={{ 
+                                        whiteSpace: 'nowrap', 
+                                        overflow: 'hidden', 
+                                        textOverflow: 'ellipsis' 
+                                      }}>
+                                        {shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}
+                                      </span>
+                                    </label>
+                                  </div>
 
+                                  {/* Ligne 2 : Retard / Départ / NJP (dès le bord gauche, espace réservé en continu pour éviter tout décalage) */}
                                   <div style={{ 
                                     display: 'flex', 
                                     alignItems: 'center', 
-                                    gap: '4px', 
+                                    gap: '12px', 
+                                    paddingLeft: '4px',
+                                    height: '28px',
                                     visibility: (isPresent || isNotPlaying) ? 'visible' : 'hidden',
-                                    flexShrink: 0
+                                    marginTop: '4px'
                                   }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                      <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>Ret:</span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Retard :</span>
                                       <input
                                         type="number"
                                         min="0"
@@ -2079,26 +2111,31 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                         onChange={(e) => handleRetardChange(player.id, parseInt(e.target.value, 10) || 0)}
                                         placeholder="0"
                                         style={{ 
-                                          width: '32px', padding: '1px 2px', fontSize: '0.7rem', 
+                                          width: '36px', padding: '2px 4px', fontSize: '0.8rem', 
                                           borderRadius: '4px', border: '1px solid var(--surface-border)', 
-                                          background: 'var(--hover-bg)', color: 'var(--text-primary)', marginBottom: 0
+                                          background: 'var(--hover-bg)', color: 'var(--text-primary)', marginBottom: 0,
+                                          textAlign: 'center'
                                         }}
                                       />
+                                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>min</span>
                                     </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                      <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>Dép:</span>
+
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Départ :</span>
                                       <input
                                         type="time"
                                         value={departAnticipes[player.id] || event.endTime}
                                         onChange={(e) => handleDepartAnticipeChange(player.id, e.target.value)}
                                         style={{ 
-                                          padding: '1px 2px', fontSize: '0.7rem', borderRadius: '4px', 
+                                          padding: '2px 4px', fontSize: '0.8rem', borderRadius: '4px', 
                                           border: '1px solid var(--surface-border)', background: 'var(--hover-bg)', 
-                                          color: 'var(--text-primary)', marginBottom: 0, width: '60px'
+                                          color: 'var(--text-primary)', marginBottom: 0, width: '62px',
+                                          textAlign: 'center'
                                         }}
                                       />
                                     </div>
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: '2px', fontSize: '0.65rem', color: 'var(--text-secondary)', cursor: 'pointer', margin: 0, marginLeft: '2px' }} title="Ne joue pas">
+
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer', margin: 0, whiteSpace: 'nowrap' }} title="Ne joue pas">
                                       <input 
                                         type="checkbox"
                                         checked={isNotPlaying}
@@ -3293,8 +3330,8 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                         >
                           <div style={{ display: 'flex', alignItems: 'center' }}>
                             {isFuture ? (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginRight: '10px' }}>
-                                <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '8px', overflow: 'hidden', height: '32px', minWidth: '200px', background: 'var(--list-bg)' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginRight: '8px' }}>
+                                <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '6px', overflow: 'hidden', height: '30px', width: 'clamp(72px, 20vw, 110px)', background: 'var(--list-bg)', flexShrink: 0 }}>
                                 <button
                                   type="button"
                                   onMouseDown={(e) => e.preventDefault()}
@@ -3307,11 +3344,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   }}
                                   style={{
                                     flex: 1,
-                                    padding: '0 8px',
+                                    padding: '0 4px',
                                     border: 'none',
                                     background: (isPresent || isNotPlaying) ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
                                     color: (isPresent || isNotPlaying) ? '#4ade80' : 'var(--text-secondary)',
-                                    fontSize: '0.85rem',
+                                    fontSize: 'clamp(0.7rem, 2vw, 0.85rem)',
                                     fontWeight: 'bold',
                                     cursor: 'pointer',
                                     borderRight: '1px solid var(--surface-border)',
@@ -3333,11 +3370,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   }}
                                   style={{
                                     flex: 1,
-                                    padding: '0 8px',
+                                    padding: '0 4px',
                                     border: 'none',
                                     background: isUnknown ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                                     color: isUnknown ? '#60a5fa' : 'var(--text-secondary)',
-                                    fontSize: '0.85rem',
+                                    fontSize: 'clamp(0.7rem, 2vw, 0.85rem)',
                                     fontWeight: 'bold',
                                     cursor: 'pointer',
                                     borderRight: '1px solid var(--surface-border)'
@@ -3358,11 +3395,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   }}
                                   style={{
                                     flex: 1,
-                                    padding: '0 8px',
+                                    padding: '0 4px',
                                     border: 'none',
                                     background: isAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
                                     color: isAbsent ? '#f87171' : 'var(--text-secondary)',
-                                    fontSize: '0.85rem',
+                                    fontSize: 'clamp(0.7rem, 2vw, 0.85rem)',
                                     fontWeight: 'bold',
                                     cursor: 'pointer'
                                   }}
