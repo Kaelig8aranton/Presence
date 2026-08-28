@@ -725,28 +725,26 @@
             drawGoalAreas();
         }
 
-        // Dessin d'un arc de 1m dans un coin du terrain
+        // Dessin d'un arc de 1m dans un coin du terrain (100% géométrique)
         function drawCornerArc(cx, cy, radiusMeters) {
             const p = courtToPixel(cx, cy);
+            const p1 = courtToPixel(cx === 0 ? 1 : courtWidth - 1, cy);
+            const p2 = courtToPixel(cx, cy === 0 ? 1 : courtLength - 1);
             const rPix = radiusMeters * scaleFactor;
 
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
+            const a1 = Math.atan2(p1.y - p.y, p1.x - p.x);
+            const a2 = Math.atan2(p2.y - p.y, p2.x - p.x);
 
-            if (!isLandscape) {
-                // Portrait
-                if (cx === 0 && cy === 0) ctx.arc(p.x, p.y, rPix, -Math.PI/2, 0);
-                else if (cx === courtWidth && cy === 0) ctx.arc(p.x, p.y, rPix, Math.PI, 3*Math.PI/2);
-                else if (cx === 0 && cy === courtLength) ctx.arc(p.x, p.y, rPix, 0, Math.PI/2);
-                else if (cx === courtWidth && cy === courtLength) ctx.arc(p.x, p.y, rPix, Math.PI/2, Math.PI);
-            } else {
-                // Paysage
-                if (cx === 0 && cy === 0) ctx.arc(p.x, p.y, rPix, -Math.PI, -Math.PI/2);
-                else if (cx === courtWidth && cy === 0) ctx.arc(p.x, p.y, rPix, Math.PI/2, Math.PI);
-                else if (cx === 0 && cy === courtLength) ctx.arc(p.x, p.y, rPix, -Math.PI/2, 0);
-                else if (cx === courtWidth && cy === courtLength) ctx.arc(p.x, p.y, rPix, 0, Math.PI/2);
-            }
+            let diff = a2 - a1;
+            while (diff < 0) diff += Math.PI * 2;
+            while (diff >= Math.PI * 2) diff -= Math.PI * 2;
+
+            const isCCW = (diff > Math.PI);
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, rPix, a1, a2, isCCW);
             ctx.stroke();
         }
 
