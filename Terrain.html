@@ -308,22 +308,17 @@
 
         <!-- Légende -->
         <div class="legend">
-            <div style="font-weight: 700; margin-bottom: 2px; color: #fff;">Légende</div>
+            <div style="font-weight: 700; margin-bottom: 4px; color: #fff;">Légende Nageurs</div>
             <div class="legend-row">
-                <div class="legend-dot" style="background: #3b82f6; border: 1px solid #93c5fd;"></div>
-                <span>Attaquants (Avants)</span>
-            </div>
-            <div class="legend-row">
-                <div class="legend-dot" style="background: #10b981; border: 1px solid #6ee7b7;"></div>
-                <span>Milieux / Pivots</span>
-            </div>
-            <div class="legend-row">
-                <div class="legend-dot" style="background: #eab308; border: 1px solid #fde047;"></div>
-                <span>Arrières / Défense</span>
+                <div class="legend-dot" style="background: #cfe2f3; border: 2px solid #000000;"></div>
+                <span>Équipe principale (Crosse noire)</span>
             </div>
             <div class="legend-row" id="legend-opp-row" style="display: none;">
-                <div class="legend-dot" style="background: #ef4444; border: 1px solid #fca5a5;"></div>
-                <span>Adversaires</span>
+                <div class="legend-dot" style="background: #fee2e2; border: 2px solid #ffffff;"></div>
+                <span>Adversaires (Crosse blanche)</span>
+            </div>
+            <div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 4px; border-top: 1px solid var(--panel-border); padding-top: 4px;">
+                💡 La crosse et la tête indiquent l'orientation du joueur.
             </div>
         </div>
 
@@ -697,74 +692,106 @@
         }
 
         // ==========================================
-        // DESSIN DES JOUEURS AVEC ÉPAULES & TÊTE
+        // DESSIN DES JOUEURS SELON LE MODÈLE OFFICIEL (SVG / JPG)
         // ==========================================
-        function drawSwimmer(x, y, angle, label, mainColor, isSelected) {
+        function drawSwimmer(x, y, angle, label, isOpponent, isSelected) {
             const px = courtToPixelX(x);
             const py = courtToPixelY(y);
 
             ctx.save();
             ctx.translate(px, py);
-            ctx.rotate(angle); // Rotation selon l'angle d'orientation du corps
+            ctx.rotate(angle); // Rotation selon la direction de nage
 
-            // 1. Ombre portée sous le nageur
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-            ctx.shadowBlur = 8;
+            // Échelle de rendu fluide selon la taille du terrain
+            const s = Math.max(0.65, Math.min(1.4, scaleFactor / 22));
+
+            // Ombre portée sous le joueur
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+            ctx.shadowBlur = 6 * s;
             ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = 4;
+            ctx.shadowOffsetY = 3 * s;
 
-            // Dimensions du nageur en vue du dessus
-            const shoulderWidth = Math.max(26, scaleFactor * 1.3);  // Largeur des épaules
-            const bodyLength = Math.max(16, scaleFactor * 0.85);     // Épaisseur torse/épaules
-            const headRadius = Math.max(7, scaleFactor * 0.38);
+            // Couleurs fidèles au modèle
+            const bodyColor = isOpponent ? '#fee2e2' : '#cfe2f3'; // Bleu ciel ou blanc/rosé
+            const armColor = isOpponent ? '#fca5a5' : '#a5b4c2';
+            const stickColor = isOpponent ? '#ffffff' : '#000000'; // Crosse blanche vs noire
+            const strokeColor = '#000000';
 
-            // 2. Corps / Épaules (Capsule elliptique profilée)
-            ctx.fillStyle = mainColor;
-            ctx.strokeStyle = isSelected ? '#ffffff' : 'rgba(255, 255, 255, 0.7)';
-            ctx.lineWidth = isSelected ? 3 : 1.5;
+            ctx.lineWidth = 1.2 * s;
+            ctx.strokeStyle = strokeColor;
 
+            // 1. Palmes (Triangle évasé à l'arrière)
+            ctx.fillStyle = bodyColor;
             ctx.beginPath();
-            ctx.roundRect(-shoulderWidth / 2, -bodyLength / 2, shoulderWidth, bodyLength, bodyLength / 2);
-            ctx.fill();
-            ctx.stroke();
-
-            // 3. Bras / Épaules marquées (lignes anatomiques pour repérer l'orientation gauche/droite)
-            ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-            ctx.lineWidth = 2;
-            // Épaule gauche
-            ctx.beginPath();
-            ctx.arc(-shoulderWidth / 2 + 5, 0, 4, 0, Math.PI * 2);
-            ctx.stroke();
-            // Épaule droite
-            ctx.beginPath();
-            ctx.arc(shoulderWidth / 2 - 5, 0, 4, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // 4. Indicateur de direction / Crosse vers l'avant (nez/crosse vers le haut relatif)
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo(0, bodyLength / 2 + 4);
-            ctx.lineTo(-4, bodyLength / 2 - 1);
-            ctx.lineTo(4, bodyLength / 2 - 1);
+            ctx.moveTo(0, 7 * s);
+            ctx.lineTo(-8 * s, 18 * s);
+            ctx.lineTo(8 * s, 18 * s);
             ctx.closePath();
             ctx.fill();
+            ctx.stroke();
 
-            // 5. Tête / Bonnet central
-            ctx.shadowBlur = 0; // Pas d'ombre interne
-            ctx.fillStyle = '#0f172a';
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.5;
+            // 2. Bras armé incurvé (flanc droit ➔ avant de la tête)
+            ctx.fillStyle = armColor;
             ctx.beginPath();
-            ctx.arc(0, 0, headRadius, 0, Math.PI * 2);
+            // Courbe extérieure du bras
+            ctx.moveTo(5.8 * s, -1 * s);
+            ctx.bezierCurveTo(15 * s, -2 * s, 15 * s, -18 * s, 4 * s, -20 * s);
+            // Extrémité du poignet
+            ctx.lineTo(4 * s, -17.5 * s);
+            // Courbe intérieure du bras
+            ctx.bezierCurveTo(12 * s, -16 * s, 12 * s, -4 * s, 5.8 * s, 2 * s);
+            ctx.closePath();
             ctx.fill();
             ctx.stroke();
 
-            // 6. Numéro ou Lettres du poste sur le bonnet
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 9px sans-serif';
+            // 3. Corps / Torse (Ovale vertical)
+            ctx.fillStyle = bodyColor;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 7 * s, 11 * s, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 4. Tête / Bonnet (Cercle au dessus du torse)
+            ctx.fillStyle = bodyColor;
+            ctx.beginPath();
+            ctx.arc(0, -14 * s, 5 * s, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 5. Crosse de hockey subaquatique tenue devant la tête
+            ctx.shadowBlur = 0; // Crosse nette
+            ctx.fillStyle = stickColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 1 * s;
+
+            ctx.beginPath();
+            // Manche horizontal devant la tête
+            ctx.moveTo(4 * s, -20.5 * s);
+            ctx.lineTo(-4.5 * s, -20.5 * s);
+            // Bec / spatule recourbée vers le bas
+            ctx.bezierCurveTo(-6.8 * s, -20.5 * s, -6.8 * s, -16.5 * s, -5 * s, -16.5 * s);
+            ctx.lineTo(-4 * s, -16.5 * s);
+            ctx.lineTo(-4 * s, -19 * s);
+            ctx.lineTo(4 * s, -19 * s);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // 6. Label / Poste inscrit en gras dans le torse
+            ctx.fillStyle = '#000000';
+            ctx.font = `bold ${Math.round(8.5 * s)}px -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(label, 0, 0);
+
+            // 7. Halo lumineux si le joueur est sélectionné
+            if (isSelected) {
+                ctx.strokeStyle = '#3b82f6';
+                ctx.lineWidth = 2.5 * s;
+                ctx.beginPath();
+                ctx.arc(0, -2 * s, 19 * s, 0, Math.PI * 2);
+                ctx.stroke();
+            }
 
             ctx.restore();
         }
@@ -856,19 +883,19 @@
             drawPool();
             drawDrawings();
 
-            // Dessin de l'équipe principale
+            // Dessin de l'équipe principale (Crosses noires)
             for (let key in teamPlayers) {
                 const p = teamPlayers[key];
                 const isSelected = (selectedPuckPlayer === key) || (selectedPlayerForDrag === key);
-                drawSwimmer(p.x, p.y, p.angle, p.label, p.color, isSelected);
+                drawSwimmer(p.x, p.y, p.angle, p.label, false, isSelected);
             }
 
-            // Dessin des adversaires si activés
+            // Dessin des adversaires si activés (Crosses blanches)
             if (showOpponents) {
                 for (let key in opponentPlayers) {
                     const p = opponentPlayers[key];
                     const isSelected = (selectedPlayerForDrag === key);
-                    drawSwimmer(p.x, p.y, p.angle, p.label, p.color, isSelected);
+                    drawSwimmer(p.x, p.y, p.angle, p.label, true, isSelected);
                 }
             }
 
