@@ -496,59 +496,69 @@
                 let rotWL = rot < -0.4 ? -0.4 : rot;
                 let rotWR = rot > 0.4 ? 0.4 : rot;
 
-                // FL & FR
-                if (target === 'FL') {
-                    points231.FL = [px, py - 0.2];
-                    points231.FR = [px + distBetweenForward, py - 0.2];
-                } else if (target === 'FR') {
-                    points231.FL = [px - distBetweenForward, py - 0.2];
-                    points231.FR = [px, py - 0.2];
-                } else {
-                    points231.FL = [px - distBetweenForward, py - distanceAvantPuck];
-                    points231.FR = [px + distBetweenForward, py - distanceAvantPuck];
-                }
+                // FL (Forward Left)
+                if (target === 'FL') points231.FL = [px, py - 0.2];
+                else if (target === 'FR') points231.FL = [px - distBetweenForward, py - 0.2];
+                else if (target === 'WL') points231.FL = [px, py + 1];
+                else if (target === 'WR') points231.FL = [px - distBetweenForward, py + 1];
+                else if (target === 'C') points231.FL = [px - distBetweenForward, py + 1];
+                else if (target === 'FB') points231.FL = [px - distBetweenForward, py + 2];
+                else points231.FL = [px - distBetweenForward, py - distanceAvantPuck];
 
-                // C
-                if (target === 'C') {
-                    points231.C = [px, py - 0.2];
-                } else {
-                    points231.C = [px, py - distanceMilieuPuck];
-                }
+                // FR (Forward Right)
+                if (target === 'FR') points231.FR = [px, py - 0.2];
+                else if (target === 'FL') points231.FR = [px + distBetweenForward, py - 0.2];
+                else if (target === 'WL') points231.FR = [px + distBetweenForward, py + 1];
+                else if (target === 'WR') points231.FR = [px, py + 1];
+                else if (target === 'C') points231.FR = [px + distBetweenForward, py + 1];
+                else if (target === 'FB') points231.FR = [px + distBetweenForward, py + 2];
+                else points231.FR = [px + distBetweenForward, py - distanceAvantPuck];
 
-                // Restriction de zone pour le Centre (ne déborde pas sur les murs latéraux)
+                // C (Centre)
+                if (target === 'C') points231.C = [px, py - 0.2];
+                else if (target === 'FL') points231.C = [px + distBetweenForward/2, py - 0.2 - 1];
+                else if (target === 'FR') points231.C = [px - distBetweenForward/2, py - 0.2 - 1];
+                else if (target === 'WR') points231.C = [px - distBetweenMid, py + rot/2];
+                else if (target === 'WL') points231.C = [px + distBetweenMid, py - rot/2];
+                else if (target === 'FB') points231.C = [px, py - 1];
+                else points231.C = [px, py - distanceMilieuPuck];
+
                 if (points231.C[0] < distBetweenMid) points231.C[0] = distBetweenMid;
                 else if (points231.C[0] > courtWidth - distBetweenMid) points231.C[0] = courtWidth - distBetweenMid;
 
                 // WL (Wing Left)
-                if (target === 'WL') {
-                    points231.WL = [px, py - 0.2];
-                } else {
-                    points231.WL = [points231.C[0] - distBetweenMid, points231.C[1] + rotWL];
-                }
-                // Règle imposée : L'ailier gauche ne va pas dans le mur droit
+                if (target === 'WL') points231.WL = [px, py - 0.2];
+                else if (target === 'FL') points231.WL = [px - distBetweenMid/2, py - 0.2 - 1 + rotWL];
+                else if (target === 'FR') points231.WL = [points231.C[0] - distBetweenMid, py - 1 + rotWL];
+                else if (target === 'WR') points231.WL = [px - 2*distBetweenMid, py + 2*rotWL];
+                else if (target === 'C') points231.WL = [px - distBetweenMid, py + rotWL];
+                else if (target === 'FB') points231.WL = [px - distBetweenMid, py];
+                else points231.WL = [px - distBetweenMid, py - distanceMilieuPuck + rotWL - 0.2];
+
                 if (points231.WL[0] > courtWidth - 2 * distBetweenMid) {
                     points231.WL[0] = courtWidth - 2 * distBetweenMid;
                 }
 
                 // WR (Wing Right)
-                if (target === 'WR') {
-                    points231.WR = [px, py - 0.2];
-                } else {
-                    points231.WR = [points231.C[0] + distBetweenMid, points231.C[1] - rotWR];
-                }
-                // Règle imposée : L'ailier droit ne va pas dans le mur gauche
+                if (target === 'WR') points231.WR = [px, py - 0.2];
+                else if (target === 'FL') points231.WR = [points231.C[0] + distBetweenMid, py - 0.2 - 1 - rotWR];
+                else if (target === 'FR') points231.WR = [px + distBetweenMid/2, py - 1 - 0.2 - rotWR];
+                else if (target === 'WL') points231.WR = [px + 2*distBetweenMid, py - 2*rotWR];
+                else if (target === 'C') points231.WR = [px + distBetweenMid, py - rotWR];
+                else if (target === 'FB') points231.WR = [px + distBetweenMid, py];
+                else points231.WR = [px + distBetweenMid, py - distanceMilieuPuck - rotWR - 0.2];
+
                 if (points231.WR[0] < 2 * distBetweenMid) {
                     points231.WR[0] = 2 * distBetweenMid;
                 }
 
-                // FB (Fullback / Arrière)
-                if (target === 'FB') {
-                    points231.FB = [px, py - 0.2];
-                } else {
-                    points231.FB = [points231.C[0], points231.C[1] - distFBPuck];
-                }
+                // FB (Fullback / Arrière : peut aller dans les murs latéraux)
+                if (target === 'FB') points231.FB = [px, py - 0.2];
+                else if (target === 'FL') points231.FB = [px + distBetweenForward/2, py - 0.2 - 2];
+                else if (target === 'FR') points231.FB = [px - distBetweenForward/2, py - 0.2 - 2];
+                else if (target === 'WR' || target === 'WL' || target === 'C') points231.FB = [px, py - 1];
+                else points231.FB = [px, py - distFBPuck];
 
-                // Borner toutes les positions dans le terrain
                 for (let k in points231) {
                     points231[k][0] = Math.max(0.6, Math.min(courtWidth - 0.6, points231[k][0]));
                     points231[k][1] = Math.max(0.6, Math.min(courtLength - 0.6, points231[k][1]));
@@ -557,14 +567,16 @@
             } else {
                 // Formation 3-3
                 const rot = calcRot33(px);
-                const rotWing = rot * 1.4;
 
                 // AG (Ailier Gauche)
                 if (target === 'AG') points33.AG = [px, py - 0.2];
                 else if (target === 'AD') points33.AG = [px - 2*distBetweenForward, py - 0.2 + rot];
                 else if (target === 'AVC') points33.AG = [px - distBetweenForward, py - 0.2 + rot/2];
-                else points33.AG = [px - distBetweenForward, py - 1.0 + rot];
-                // Restriction zone AG
+                else if (target === 'PD') points33.AG = [px - 2*distBetweenForward, py + distEntreLigne + rot];
+                else if (target === 'PG') points33.AG = [px, py + distEntreLigne];
+                else if (target === 'AR') points33.AG = [px - distBetweenForward, py + distEntreLigne + rot/2];
+                else points33.AG = [px - distBetweenForward, py - 1 + rot];
+
                 if (points33.AG[0] > courtWidth - 2 * distBetweenForward) {
                     points33.AG[0] = courtWidth - 2 * distBetweenForward;
                 }
@@ -573,31 +585,54 @@
                 if (target === 'AVC') points33.AVC = [px, py - 0.2];
                 else if (target === 'AG') points33.AVC = [px + distBetweenForward, py - 0.2 - rot/2];
                 else if (target === 'AD') points33.AVC = [px - distBetweenForward, py - 0.2 + rot/2];
-                else points33.AVC = [px, py - 1.0];
+                else if (target === 'PD') points33.AVC = [px - distBetweenForward, py + distEntreLigne + rot/2];
+                else if (target === 'PG') points33.AVC = [px + distBetweenForward, py + distEntreLigne - rot/2];
+                else if (target === 'AR') points33.AVC = [px, py + distEntreLigne];
+                else points33.AVC = [px, py - 1];
 
                 // AD (Ailier Droit)
                 if (target === 'AD') points33.AD = [px, py - 0.2];
                 else if (target === 'AG') points33.AD = [px + 2*distBetweenForward, py - 0.2 - rot];
                 else if (target === 'AVC') points33.AD = [px + distBetweenForward, py - 0.2 - rot/2];
-                else points33.AD = [px + distBetweenForward, py - 1.0 - rot];
-                // Restriction zone AD
+                else if (target === 'PD') points33.AD = [px, py + 1];
+                else if (target === 'PG') points33.AD = [px + 2*distBetweenForward, py + distEntreLigne - rot];
+                else if (target === 'AR') points33.AD = [px + distBetweenForward, py + distEntreLigne - rot/2];
+                else points33.AD = [px + distBetweenForward, py - 1 - rot];
+
                 if (points33.AD[0] < 2 * distBetweenForward) {
                     points33.AD[0] = 2 * distBetweenForward;
                 }
 
-                // PG (Pivot Gauche)
-                if (target === 'PG') points33.PG = [px, py - 0.2];
-                else points33.PG = [points33.AG[0] + 0.1, points33.AG[1] - distEntreLigne + rotWing/2];
-
-                // AR (Arrière)
-                if (target === 'AR') points33.AR = [px, py - 0.2];
-                else points33.AR = [points33.AVC[0], points33.AVC[1] - distEntreLigne];
-
                 // PD (Pivot Droit)
+                const rotPD = rot * 1.4;
                 if (target === 'PD') points33.PD = [px, py - 0.2];
-                else points33.PD = [points33.AD[0] - 0.1, points33.AD[1] - distEntreLigne - rotWing/2];
+                else if (target === 'AG') points33.PD = [px + 2*distBetweenForward, py - distEntreLigne - rotPD];
+                else if (target === 'AD') points33.PD = [px, py - distEntreLigne];
+                else if (target === 'AVC') points33.PD = [px + distBetweenForward, py - distEntreLigne - rotPD/2];
+                else if (target === 'PG') points33.PD = [px + 2*distBetweenForward, py - rotPD];
+                else if (target === 'AR') points33.PD = [px + distBetweenForward, py - rotPD/2];
+                else points33.PD = [px + distBetweenForward, py - 2 - rotPD];
 
-                // Borner toutes les positions dans le terrain
+                // PG (Pivot Gauche)
+                const rotPG = rot * 1.4;
+                if (target === 'PG') points33.PG = [px, py - 0.2];
+                else if (target === 'AG') points33.PG = [px, py - distEntreLigne];
+                else if (target === 'AD') points33.PG = [px - 2*distBetweenForward, py - distEntreLigne + rotPG];
+                else if (target === 'AVC') points33.PG = [px - distBetweenForward, py - distEntreLigne + rotPG/2];
+                else if (target === 'PD') points33.PG = [px - 2*distBetweenForward, py + rotPG];
+                else if (target === 'AR') points33.PG = [px - distBetweenForward, py + rotPG/2];
+                else points33.PG = [px - distBetweenForward, py - 2 + rotPG];
+
+                // AR (Arrière : suit le palet et PEUT aller dans les murs latéraux)
+                const rotAR = rot * 1.2;
+                if (target === 'AR') points33.AR = [px, py - 0.2];
+                else if (target === 'AG') points33.AR = [px + distBetweenForward, py - distEntreLigne - rotAR/2];
+                else if (target === 'AD') points33.AR = [px - distBetweenForward, py - distEntreLigne + rotAR/2];
+                else if (target === 'AVC') points33.AR = [px, py - distEntreLigne];
+                else if (target === 'PD') points33.AR = [px - distBetweenForward, py + rotAR/2];
+                else if (target === 'PG') points33.AR = [px + distBetweenForward, py - rotAR/2];
+                else points33.AR = [px, py - 2];
+
                 for (let k in points33) {
                     points33[k][0] = Math.max(0.6, Math.min(courtWidth - 0.6, points33[k][0]));
                     points33[k][1] = Math.max(0.6, Math.min(courtLength - 0.6, points33[k][1]));
