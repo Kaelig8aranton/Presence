@@ -8,7 +8,8 @@ import { EventDetailModal } from '../components/EventDetailModal';
 import type { EventData } from '../types';
 import { 
   Shield, History, Users, LogOut, KeyRound, Brain,
-  ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn
+  ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
+  Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2
 } from 'lucide-react';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { PositionBufferManager } from '../components/PositionBufferManager';
@@ -59,7 +60,7 @@ const loadSheetJS = (): Promise<any> => {
   return sheetJsPromise;
 };
 
-export const extractEntityNameFromLog = (log: any, type: string) => {
+const extractEntityNameFromLog = (log: any, type: string) => {
   let val: any = null;
   try {
     val = JSON.parse(log.new_value || log.old_value || '{}');
@@ -303,8 +304,10 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) throw new Error("Erreur serveur lors de l'envoi");
+      window.dispatchEvent(new CustomEvent('tour-notification-tested'));
       alert("Notification de test envoyée au serveur ! Vérifiez votre appareil.");
     } catch (err: any) {
+      window.dispatchEvent(new CustomEvent('tour-notification-tested'));
       alert("Erreur: " + err.message);
     }
   };
@@ -1735,13 +1738,13 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       visible: true
     },
     {
-      id: 'pwa',
-      title: "Ajouter le raccourci à l'écran d'accueil",
-      subtitle: "Installer l'application sur votre écran d'accueil (iOS / Android)",
-      icon: Smartphone,
-      color: '#10b981',
-      bgColor: 'rgba(16, 185, 129, 0.15)',
-      visible: true
+      id: 'user_guide',
+      title: 'Tutoriel & Découverte des fonctionnalités',
+      subtitle: 'Navigation swipe, hors-club, présences, notifications et raccourci mobile',
+      icon: Sparkles,
+      color: '#38bdf8',
+      bgColor: 'rgba(56, 189, 248, 0.15)',
+      visible: !!user
     },
     {
       id: 'appearance',
@@ -1768,7 +1771,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       icon: Bell,
       color: '#f59e0b',
       bgColor: 'rgba(245, 158, 11, 0.15)',
-      visible: true
+      visible: !!user
     },
     {
       id: 'data_management',
@@ -1795,7 +1798,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       icon: Bug,
       color: '#ef4444',
       bgColor: 'rgba(239, 68, 68, 0.15)',
-      visible: true
+      visible: !!user
     },
     {
       id: 'trash',
@@ -1833,9 +1836,11 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     }
                     setSearchParams({ section: item.id });
                     setActiveSection(item.id);
+                    window.dispatchEvent(new CustomEvent('tour-settings-section-opened', { detail: { sectionId: item.id } }));
                   }}
                   onTouchStart={(e) => handleItemTouchStart(item.id, e)}
                   onTouchEnd={(e) => handleItemTouchEnd(item.id, e)}
+                  data-menu-id={item.id}
                   className="settings-menu-card"
                 >
                   <div style={{
@@ -2188,76 +2193,293 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
             </div>
           )}
 
-          {/* 2. SECTION AJOUTER LE RACCOURCI À L'ÉCRAN D'ACCUEIL */}
-          {activeSection === 'pwa' && (
+          {/* 1.5 SECTION TUTORIEL & GUIDE DES FONCTIONNALITÉS */}
+          {activeSection === 'user_guide' && (
             <div className="event-card">
-              <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
-                Ajoutez le raccourci à votre écran d'appli !
-              </h3>
-              <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '16px', lineHeight: '1.5' }}>
-                Pour utiliser cette application comme une application mobile native sur votre écran d'accueil, suivez ces tutoriels vidéo rapides :
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <a 
-                  href="https://youtube.com/shorts/03H4-8znji4?feature=share" 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
-                  style={{ 
-                    display: 'inline-flex', 
-                    alignItems: 'center', 
-                    gap: '10px', 
-                    color: '#3b82f6', 
-                    textDecoration: 'none', 
-                    fontWeight: '500', 
-                    fontSize: '0.95rem',
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    background: 'rgba(59, 130, 246, 0.08)',
-                    border: '1px solid rgba(59, 130, 246, 0.15)',
-                    transition: 'background 0.2s, transform 0.2s',
-                    width: 'fit-content'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'rgba(59, 130, 246, 0.15)';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'rgba(59, 130, 246, 0.08)';
-                    e.currentTarget.style.transform = 'translateY(0)';
-                  }}
-                >
-                  🍎 Tutoriel pour iOS (Ajouter à l'écran d'accueil - Raccourci)
-                </a>
-                <a 
-                  href="https://youtube.com/shorts/SIHjTQCb-io?feature=share" 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
-                  style={{ 
-                    display: 'inline-flex', 
-                    alignItems: 'center', 
-                    gap: '10px', 
-                    color: '#10b981', 
-                    textDecoration: 'none', 
-                    fontWeight: '500', 
-                    fontSize: '0.95rem',
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    background: 'rgba(16, 185, 129, 0.08)',
-                    border: '1px solid rgba(16, 185, 129, 0.15)',
-                    transition: 'background 0.2s, transform 0.2s',
-                    width: 'fit-content'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'rgba(16, 185, 129, 0.15)';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'rgba(16, 185, 129, 0.08)';
-                    e.currentTarget.style.transform = 'translateY(0)';
-                  }}
-                >
-                  🤖 Tutoriel pour Android (Samsung, Xiaomi, Pixel...)
-                </a>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', borderBottom: '1px solid var(--surface-border)', paddingBottom: '12px' }}>
+                <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', display: 'flex' }}>
+                  <Sparkles size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.2rem', margin: 0, color: 'var(--text-primary)' }}>
+                    Guide & Découverte de l'application
+                  </h3>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    Toutes les astuces pour profiter au maximum de l'application
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+                {/* BANNIÈRE LANCER LE TUTORIEL INTERACTIF */}
+                <div style={{
+                  padding: '16px',
+                  borderRadius: '14px',
+                  background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(59, 130, 246, 0.2))',
+                  border: '1px solid rgba(56, 189, 248, 0.4)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                  marginBottom: '2px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{ fontSize: '1.8rem' }}>🎮</span>
+                    <div>
+                      <div style={{ fontWeight: 'bold', fontSize: '1.05rem', color: '#38bdf8' }}>
+                        Visite guidée interactive (14 étapes)
+                      </div>
+                      <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                        Laissez-vous guider pas-à-pas avec des bulles interactives sur toutes les pages du site !
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('start-interactive-tour'))}
+                    className="btn-primary"
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      fontSize: '0.95rem',
+                      fontWeight: 'bold',
+                      borderRadius: '10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      background: 'linear-gradient(135deg, #0284c7, #2563eb)',
+                      border: 'none',
+                      boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Sparkles size={18} />
+                    Lancer le tutoriel interactif
+                  </button>
+                </div>
+
+                {/* 1. NAVIGATION GESTUELLE & ONGLETS (SWIPE LATÉRAL) */}
+                <div style={{ 
+                  padding: '16px', 
+                  borderRadius: '12px', 
+                  background: 'var(--surface-color)', 
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                    <div style={{ padding: '6px', borderRadius: '8px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}>
+                      <MoveHorizontal size={20} />
+                    </div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', color: '#38bdf8' }}>
+                      1. Navigation gestuelle (Swipe latéral)
+                    </h4>
+                  </div>
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 12px 0', lineHeight: '1.45' }}>
+                    Pas besoin de toujours cliquer sur la barre en bas ! <b>Glissez simplement votre doigt de gauche à droite</b> (ou de droite à gauche) sur l'écran pour passer instantanément d'un onglet à un autre :
+                  </p>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.85rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '8px 10px', borderRadius: '8px', background: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.2)' }}>
+                      <span style={{ fontSize: '1.1rem' }}>🏊</span>
+                      <div>
+                        <b style={{ color: '#38bdf8' }}>Hors-Club (tout à gauche) :</b> Pour les créneaux libres, séances informelles, tournois amicaux et événements non officiels.
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--list-bg)', border: '1px solid var(--surface-border)' }}>
+                      <span style={{ fontSize: '1.1rem' }}>📅</span>
+                      <div>
+                        <b style={{ color: 'var(--text-primary)' }}>Timeline Club (au centre) :</b> Le calendrier officiel des entraînements et des matchs du club.
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--list-bg)', border: '1px solid var(--surface-border)' }}>
+                      <span style={{ fontSize: '1.1rem' }}>🛡️</span>
+                      <div>
+                        <b style={{ color: 'var(--text-primary)' }}>Équipes & Joueurs :</b> Effectifs, coordonnées des coéquipiers, coachs, statistiques et fiches joueurs.
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--list-bg)', border: '1px solid var(--surface-border)' }}>
+                      <span style={{ fontSize: '1.1rem' }}>⚙️</span>
+                      <div>
+                        <b style={{ color: 'var(--text-primary)' }}>Paramètres :</b> Profil, notifications, raccourci mobile, thèmes et outils.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. RACCOURCI ÉCRAN D'ACCUEIL (PWA) */}
+                <div style={{ 
+                  padding: '16px', 
+                  borderRadius: '12px', 
+                  background: 'var(--surface-color)', 
+                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                    <div style={{ padding: '6px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
+                      <Smartphone size={20} />
+                    </div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', color: '#10b981' }}>
+                      2. Installer sur votre écran d'accueil (PWA)
+                    </h4>
+                  </div>
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 12px 0', lineHeight: '1.45' }}>
+                    Installez le raccourci sur votre smartphone : <b>affichage plein écran</b> sans barre de navigation et <b>réception des alertes push</b>.<br />
+                    💡 <i>Ultra léger : ce n'est pas une application lourde mais un raccourci direct vers le site web. Il ne prend quasiment aucun espace de stockage sur votre téléphone car il tourne en ligne !</i>
+                  </p>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
+                    <a 
+                      href="https://youtube.com/shorts/03H4-8znji4?feature=share" 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      style={{ 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between',
+                        padding: '10px 12px', 
+                        borderRadius: '8px', 
+                        background: 'rgba(59, 130, 246, 0.1)', 
+                        border: '1px solid rgba(59, 130, 246, 0.25)', 
+                        color: '#60a5fa', 
+                        textDecoration: 'none',
+                        fontSize: '0.88rem',
+                        fontWeight: '500'
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        🍎 Tutoriel vidéo court pour iPhone / iPad (iOS)
+                      </span>
+                      <ExternalLink size={16} />
+                    </a>
+
+                    <a 
+                      href="https://youtube.com/shorts/SIHjTQCb-io?feature=share" 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      style={{ 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between',
+                        padding: '10px 12px', 
+                        borderRadius: '8px', 
+                        background: 'rgba(16, 185, 129, 0.1)', 
+                        border: '1px solid rgba(16, 185, 129, 0.25)', 
+                        color: '#34d399', 
+                        textDecoration: 'none',
+                        fontSize: '0.88rem',
+                        fontWeight: '500'
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        🤖 Tutoriel vidéo court pour Android (Samsung, Xiaomi, Pixel...)
+                      </span>
+                      <ExternalLink size={16} />
+                    </a>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('pwa')}
+                    className="btn-secondary"
+                    style={{ 
+                      width: '100%', 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      justifyContent: 'center', 
+                      gap: '8px',
+                      fontSize: '0.85rem',
+                      padding: '8px 12px'
+                    }}
+                  >
+                    Voir la section "Ajouter le raccourci" <ArrowRight size={16} />
+                  </button>
+                </div>
+
+                {/* 3. PROGRAMMER SES NOTIFICATIONS */}
+                <div style={{ 
+                  padding: '16px', 
+                  borderRadius: '12px', 
+                  background: 'var(--surface-color)', 
+                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                    <div style={{ padding: '6px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+                      <Bell size={20} />
+                    </div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', color: '#f59e0b' }}>
+                      3. Programmer ses alertes & notifications
+                    </h4>
+                  </div>
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 12px 0', lineHeight: '1.45' }}>
+                    Pour ne plus jamais oublier de voter avant un entraînement, activez les <b>notifications de rappel automatique</b> :
+                  </p>
+
+                  <ul style={{ margin: '0 0 14px 0', paddingLeft: '20px', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+                    <li><b>Rappel 24h avant la séance :</b> Reçu uniquement si vous n'avez pas encore indiqué votre présence.</li>
+                    <li><b>Alertes annulation :</b> Notification immédiate si un entraînement ou match est annulé.</li>
+                    <li><b>Alertes vidéos :</b> Prévenu dès qu'une vidéo de match est mise en ligne.</li>
+                  </ul>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('notifications')}
+                    className="btn-primary"
+                    style={{ 
+                      width: '100%', 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      justifyContent: 'center', 
+                      gap: '8px',
+                      fontSize: '0.85rem',
+                      padding: '8px 12px',
+                      background: '#f59e0b',
+                      borderColor: '#d97706'
+                    }}
+                  >
+                    Configurer mes notifications <ArrowRight size={16} />
+                  </button>
+                </div>
+
+                {/* 4. POINTER SA PRÉSENCE (P / ? / A) */}
+                <div style={{ 
+                  padding: '16px', 
+                  borderRadius: '12px', 
+                  background: 'var(--surface-color)', 
+                  border: '1px solid rgba(168, 85, 247, 0.3)',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                    <div style={{ padding: '6px', borderRadius: '8px', background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc' }}>
+                      <CheckCircle2 size={20} />
+                    </div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', color: '#c084fc' }}>
+                      4. Voter sa présence en 1 clic
+                    </h4>
+                  </div>
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 10px 0', lineHeight: '1.45' }}>
+                    Sur chaque événement, cliquez simplement sur le bouton correspondant en face de votre prénom :
+                  </p>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', fontSize: '0.82rem', marginBottom: '10px' }}>
+                    <div style={{ padding: '8px', borderRadius: '6px', background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.25)', color: '#4ade80' }}>
+                      <b>P (Présent) :</b> Vous serez présent à la séance.
+                    </div>
+                    <div style={{ padding: '8px', borderRadius: '6px', background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.25)', color: '#60a5fa' }}>
+                      <b>? (Incertain) :</b> Présence pas encore confirmée.
+                    </div>
+                    <div style={{ padding: '8px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', color: '#f87171' }}>
+                      <b>A (Absent) :</b> Vous ne pourrez pas venir.
+                    </div>
+                  </div>
+
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
+                    💡 <i>Vous pouvez aussi renseigner un <b>Retard</b> en minutes, une heure de <b>Départ anticipé</b> ou cocher <b>NJP</b> (Ne joue pas) si vous venez en tant qu'accompagnateur ou blessé.</i>
+                  </p>
+                </div>
+
               </div>
             </div>
           )}
@@ -2407,7 +2629,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
           )}
 
           {/* 5. SECTION NOTIFICATIONS */}
-          {activeSection === 'notifications' && (
+          {activeSection === 'notifications' && user && (
             <div className="event-card">
               <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
                 Notifications
@@ -2439,42 +2661,45 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     </label>
                   </div>
 
-                  <div className="checkbox-row" style={{ paddingLeft: 0, background: 'transparent' }}>
-                    <input 
-                      type="checkbox" 
-                      id="notif-push-cb" 
-                      disabled={!pushSupported || pushLoading}
-                      checked={isPushSubscribed}
-                      onChange={(e) => handlePushToggle(e.target.checked)}
-                    />
-                    <label htmlFor="notif-push-cb" style={{ color: 'var(--text-primary)', cursor: 'pointer', opacity: pushSupported ? 1 : 0.6 }}>
-                      {pushLoading 
-                        ? "Chargement..." 
-                        : pushSupported 
-                          ? "Activer les notifications push sur cet appareil 📱" 
-                          : "Notifications push non supportées (Pour iOS, installez l'app sur l'écran d'accueil)"}
-                    </label>
-                  </div>
-                  
-                  {isPushSubscribed && (
-                    <div style={{ paddingLeft: '32px', marginBottom: '16px' }}>
-                      <button 
-                        onClick={handleTestNotification}
-                        className="btn"
-                        style={{
-                          background: 'var(--primary-color)',
-                          color: 'white',
-                          border: 'none',
-                          padding: '6px 12px',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          fontSize: '0.85rem'
-                        }}
-                      >
-                        Tester la notification 🚀
-                      </button>
+                  <div id="push-notif-section" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div className="checkbox-row" style={{ paddingLeft: 0, background: 'transparent' }}>
+                      <input 
+                        type="checkbox" 
+                        id="notif-push-cb" 
+                        disabled={!pushSupported || pushLoading}
+                        checked={isPushSubscribed}
+                        onChange={(e) => handlePushToggle(e.target.checked)}
+                      />
+                      <label htmlFor="notif-push-cb" style={{ color: 'var(--text-primary)', cursor: 'pointer', opacity: pushSupported ? 1 : 0.6 }}>
+                        {pushLoading 
+                          ? "Chargement..." 
+                          : pushSupported 
+                            ? "Activer les notifications push sur cet appareil 📱" 
+                            : "Notifications push non supportées (Pour iOS, installez l'app sur l'écran d'accueil)"}
+                      </label>
                     </div>
-                  )}
+                    
+                    {isPushSubscribed && (
+                      <div style={{ paddingLeft: '32px', marginBottom: '8px' }}>
+                        <button 
+                          id="btn-test-notification"
+                          onClick={handleTestNotification}
+                          className="btn"
+                          style={{
+                            background: 'var(--primary-color)',
+                            color: 'white',
+                            border: 'none',
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontSize: '0.85rem'
+                          }}
+                        >
+                          Tester la notification 🚀
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
                   <div className="checkbox-row" style={{ paddingLeft: 0, background: 'transparent' }}>
                     <input 
@@ -3314,7 +3539,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
           )}
 
           {/* 8. SECTION SIGNALER UN BUG */}
-          {activeSection === 'bug_report' && (
+          {activeSection === 'bug_report' && user && (
             <div className="event-card" style={{ marginBottom: '16px' }}>
               <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
                 Signaler un Bug ou faire une suggestion

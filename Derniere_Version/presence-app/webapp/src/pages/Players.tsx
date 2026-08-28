@@ -125,6 +125,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
       setSearchParams({});
       setSelectedPlayerId(null);
     }
+    window.dispatchEvent(new CustomEvent('tour-back-to-list'));
   };
 
   const handleSelectPlayer = (id: string) => {
@@ -1106,6 +1107,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                     setPreviousSortOrder(val);
                   }
                   setSortOrder(val);
+                  window.dispatchEvent(new CustomEvent('tour-player-sort-changed', { detail: { sortOrder: val } }));
                 }}
                 style={{
                   padding: '6px 12px',

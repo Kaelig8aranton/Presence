@@ -112,6 +112,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
     };
 
     updateScrollAndTooltip(startTimeMs, e.clientY);
+    window.dispatchEvent(new CustomEvent('tour-scrubber-used'));
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -127,6 +128,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
       
       const currentTimeMs = dragState.current.startTimeMs - deltaY * effectiveMsPerPixel;
       updateScrollAndTooltip(currentTimeMs, e.clientY);
+      window.dispatchEvent(new CustomEvent('tour-scrubber-used'));
     } else if (isHovered) {
       const rect = containerRef.current.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
@@ -164,6 +166,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
 
   return (
     <div
+      id="timeline-scrubber"
       ref={containerRef}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

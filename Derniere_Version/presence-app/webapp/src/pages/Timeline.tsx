@@ -654,81 +654,102 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
 
       {/* Hors Club Team Selector Removed */}
 
-      <div id="timeline-content">
-        {filteredEvents.length === 0 ? (
-          <p className="text-center text-secondary">
-            {activeTab === 'club' 
-              ? "Aucun événement club pour l'instant." 
-              : "Aucune séance ou carnet d'entraînement pour cette équipe."}
+      {activeTab === 'team' && !user ? (
+        <div className="event-card" style={{ textAlign: 'center', padding: '36px 20px', maxWidth: '440px', margin: '40px auto' }}>
+          <div style={{ width: '60px', height: '60px', borderRadius: '50%', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px auto', fontSize: '1.8rem' }}>
+            🔒
+          </div>
+          <h3 style={{ margin: '0 0 10px 0', fontSize: '1.2rem', color: 'var(--text-primary)' }}>
+            Timeline Hors-Club
+          </h3>
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: '1.5', margin: '0 0 22px 0' }}>
+            La timeline Hors-Club (séances informelles, tournois amicaux) est réservée aux membres connectés.
           </p>
-        ) : (
-          <>
-            {/* Prochains entraînements */}
-            {upcomingEvents.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '8px 0' }}>
-                  <span style={{ color: 'var(--primary-color)', fontWeight: 'bold', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>À venir</span>
-                  <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to right, rgba(59, 130, 246, 0.5), transparent)' }} />
+          <a
+            href="/settings?section=profile"
+            className="btn-primary"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', textDecoration: 'none', padding: '10px 20px', borderRadius: '10px', fontSize: '0.92rem', fontWeight: 600 }}
+          >
+            Se connecter au club
+          </a>
+        </div>
+      ) : (
+        <div id="timeline-content">
+          {filteredEvents.length === 0 ? (
+            <p className="text-center text-secondary">
+              {activeTab === 'club' 
+                ? "Aucun événement club pour l'instant." 
+                : "Aucune séance ou carnet d'entraînement pour cette équipe."}
+            </p>
+          ) : (
+            <>
+              {/* Prochains entraînements */}
+              {upcomingEvents.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '8px 0' }}>
+                    <span style={{ color: 'var(--primary-color)', fontWeight: 'bold', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>À venir</span>
+                    <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to right, rgba(59, 130, 246, 0.5), transparent)' }} />
+                  </div>
+                  {upcomingEvents.map((event, index) => {
+                    const isNextEvent = index === upcomingEvents.length - 1;
+                    return (
+                      <div key={event.id} ref={isNextEvent ? nextEventRef : null} data-event-id={event.id}>
+                        <EventCard 
+                          event={event} 
+                          onClick={user ? () => handleOpenEvent(event) : undefined}
+                          viewMode={viewMode}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
-                {upcomingEvents.map((event, index) => {
-                  const isNextEvent = index === upcomingEvents.length - 1;
-                  return (
-                    <div key={event.id} ref={isNextEvent ? nextEventRef : null} data-event-id={event.id}>
+              )}
+
+              {/* Démarcation entre Prochain et Précédent */}
+              {upcomingEvents.length > 0 && pastEvents.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', margin: '32px 0 24px 0' }}>
+                  <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to left, rgba(239, 68, 68, 0.4), transparent)' }} />
+                  <span style={{ 
+                    color: '#ef4444', 
+                    fontSize: '0.8rem', 
+                    fontWeight: '700', 
+                    textTransform: 'uppercase', 
+                    letterSpacing: '0.1em',
+                    background: 'rgba(239, 68, 68, 0.1)',
+                    padding: '6px 16px',
+                    borderRadius: '20px',
+                    border: '1px solid rgba(239, 68, 68, 0.2)'
+                  }}>
+                    Séances passées
+                  </span>
+                  <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to right, rgba(239, 68, 68, 0.4), transparent)' }} />
+                </div>
+              )}
+
+              {/* Entraînements passés */}
+              {pastEvents.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  {upcomingEvents.length === 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '8px 0' }}>
+                      <span style={{ color: 'var(--text-secondary)', fontWeight: 'bold', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Passés</span>
+                      <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to right, var(--surface-border), transparent)' }} />
+                    </div>
+                  )}
+                  {pastEvents.map(event => (
+                    <div key={event.id} style={{ opacity: 0.75 }} data-event-id={event.id}>
                       <EventCard 
                         event={event} 
                         onClick={user ? () => handleOpenEvent(event) : undefined}
                         viewMode={viewMode}
                       />
                     </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Démarcation entre Prochain et Précédent */}
-            {upcomingEvents.length > 0 && pastEvents.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', margin: '32px 0 24px 0' }}>
-                <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to left, rgba(239, 68, 68, 0.4), transparent)' }} />
-                <span style={{ 
-                  color: '#ef4444', 
-                  fontSize: '0.8rem', 
-                  fontWeight: '700', 
-                  textTransform: 'uppercase', 
-                  letterSpacing: '0.1em',
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  padding: '6px 16px',
-                  borderRadius: '20px',
-                  border: '1px solid rgba(239, 68, 68, 0.2)'
-                }}>
-                  Séances passées
-                </span>
-                <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to right, rgba(239, 68, 68, 0.4), transparent)' }} />
-              </div>
-            )}
-
-            {/* Entraînements passés */}
-            {pastEvents.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {upcomingEvents.length === 0 && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '8px 0' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontWeight: 'bold', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Passés</span>
-                    <div style={{ flex: 1, height: '1px', background: 'linear-gradient(to right, var(--surface-border), transparent)' }} />
-                  </div>
-                )}
-                {pastEvents.map(event => (
-                  <div key={event.id} style={{ opacity: 0.75 }} data-event-id={event.id}>
-                    <EventCard 
-                      event={event} 
-                      onClick={user ? () => handleOpenEvent(event) : undefined}
-                      viewMode={viewMode}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Floating View Mode Toggle */}
       {isActiveView && (

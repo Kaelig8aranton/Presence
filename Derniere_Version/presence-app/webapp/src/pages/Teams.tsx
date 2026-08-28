@@ -86,12 +86,14 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     setSearchParams({});
     sessionStorage.removeItem('lastSelectedTeamId');
     setSelectedTeamId(null);
+    window.dispatchEvent(new CustomEvent('tour-back-to-list'));
   };
 
   const handleSelectTeam = (id: string) => {
     setSearchParams({ id });
     sessionStorage.setItem('lastSelectedTeamId', id);
     setSelectedTeamId(id);
+    window.dispatchEvent(new CustomEvent('tour-team-selected', { detail: { teamId: id } }));
   };
 
   const handleOpenCreate = () => {
@@ -561,7 +563,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
 
             <div style={{ flex: 1 }}>
               <strong>Joueurs affectés :</strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+              <div id="team-players-list" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
                 {activeTeam.players && activeTeam.players.length > 0 ? (
                   activeTeam.players.map(pid => {
                     const p = data.players.find(pl => pl.id === pid);
@@ -569,8 +571,11 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                     return (
                       <span 
                         key={pid} 
-                        onClick={user ? () => navigate(`/players?id=${pid}&from=${activeTeam.id_equipe}`) : undefined}
-                        className="badge"
+                        onClick={user ? () => {
+                          window.dispatchEvent(new CustomEvent('tour-player-selected', { detail: { playerId: pid } }));
+                          navigate(`/players?id=${pid}&from=${activeTeam.id_equipe}`);
+                        } : undefined}
+                        className="badge team-player-badge"
                         style={{ cursor: user ? 'pointer' : 'default', textDecoration: user ? 'underline' : 'none', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}
                       >
                         {shortNamesMap[pid] || `${p.firstName} ${p.lastName || ''}`}
@@ -585,7 +590,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           </div>
 
           {/* Sélecteur de période pour les statistiques */}
-          <div style={{ 
+          <div id="team-stats-period-selector" style={{ 
             display: 'inline-flex', 
             background: 'var(--list-bg)', 
             padding: '4px', 
@@ -601,7 +606,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                 <button
                   key={r}
                   type="button"
-                  onClick={() => setRange(r)}
+                  onClick={() => {
+                    setRange(r);
+                    window.dispatchEvent(new CustomEvent('tour-stats-filter-changed', { detail: { range: r } }));
+                  }}
                   style={{
                     background: range === r ? 'var(--primary-color)' : 'transparent',
                     color: 'var(--text-primary)',
@@ -812,8 +820,9 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                   key={team.id_equipe} 
                   className="checkbox-row justify-between items-center" 
                   style={{ cursor: 'pointer', padding: '10px 14px' }}
+                  onClick={() => handleSelectTeam(team.id_equipe)}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }} onClick={() => handleSelectTeam(team.id_equipe)}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     {teamSortOrder === 'custom' && (
                       <div style={{ display: 'flex', gap: '4px', marginRight: '8px' }} onClick={(e) => e.stopPropagation()}>
                         <button
@@ -835,7 +844,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                     <label style={{ fontWeight: '600', color: 'var(--text-primary)', cursor: 'pointer', margin: 0 }}>{team.name}</label>
                   </div>
                   
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }} onClick={() => handleSelectTeam(team.id_equipe)}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     {teamSortOrder === 'sportTime' && (
                       <span style={{ fontSize: '0.85rem', color: 'var(--primary-color)' }}>
                         ⏳ {formatMinutes(getTeamSeasonSportTime(team))}

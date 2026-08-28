@@ -8,6 +8,7 @@ import { Settings } from './pages/Settings';
 import { VideosView } from './pages/VideosView';
 import { BottomNav } from './components/BottomNav';
 import { MustChangePasswordModal } from './components/MustChangePasswordModal';
+import { InteractiveTour } from './components/InteractiveTour';
 
 const paths = ['/hors-club', '/', '/teams', '/players', '/settings'];
 
@@ -407,6 +408,7 @@ function App() {
         </div>
       </div>
       <MustChangePasswordModal />
+      <InteractiveTour />
     </>
   );
 }

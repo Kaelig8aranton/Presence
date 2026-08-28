@@ -162,6 +162,7 @@ export const BottomNav: React.FC = () => {
 
       <nav className="bottom-nav">
         <a 
+          id="nav-timeline"
           href="/" 
           onClick={handleTimelineClick} 
           className={`nav-btn ${isTimelineActive ? 'active' : ''}`}
@@ -169,16 +170,17 @@ export const BottomNav: React.FC = () => {
           <span><Calendar size={24} /></span>
         </a>
         {user && (
-          <NavLink to="/teams" onClick={(e) => handleTabClick(e, '/teams', paths.indexOf('/teams'))} className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
+          <NavLink id="nav-teams" to="/teams" onClick={(e) => handleTabClick(e, '/teams', paths.indexOf('/teams'))} className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
             <span><Users size={24} /></span>
           </NavLink>
         )}
         {user && (
-          <NavLink to="/players" onClick={(e) => handleTabClick(e, '/players', paths.indexOf('/players'))} className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
+          <NavLink id="nav-players" to="/players" onClick={(e) => handleTabClick(e, '/players', paths.indexOf('/players'))} className={({ isActive }) => `nav-btn ${isActive ? 'active' : ''}`}>
             <span><UserSquare2 size={24} /></span>
           </NavLink>
         )}
         <NavLink 
+          id="nav-settings"
           to="/settings" 
           onClick={(e) => {
             window.dispatchEvent(new CustomEvent('reset-settings-view'));

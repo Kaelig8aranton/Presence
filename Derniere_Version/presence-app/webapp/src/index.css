@@ -678,3 +678,62 @@ tr:hover {
     transform: rotate(360deg);
   }
 }
+
+@keyframes comicBounce {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -42%) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes swipeRightAnim {
+  0% {
+    transform: translateX(-50px);
+    opacity: 0.15;
+  }
+  50% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(50px);
+    opacity: 0.15;
+  }
+}
+
+@keyframes swipeLeftAnim {
+  0% {
+    transform: translateX(50px);
+    opacity: 0.15;
+  }
+  50% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-50px);
+    opacity: 0.15;
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(56, 189, 248, 0.8);
+  }
+}

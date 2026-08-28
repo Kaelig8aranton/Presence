@@ -36,7 +36,21 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
   const handleRsvpChange = (e: React.MouseEvent, status: 'present' | 'absent' | 'not_playing' | 'unknown') => {
     e.stopPropagation();
     if (!currentPlayerId) return;
-    updateRsvp(event.id, currentPlayerId, status, event.retard?.[currentPlayerId] || 0, event.departAnticipe?.[currentPlayerId]);
+    const prevStatus: 'present' | 'absent' | 'not_playing' | 'unknown' = isOwnPresent ? 'present' : isOwnAbsent ? 'absent' : isOwnNotPlaying ? 'not_playing' : 'unknown';
+    const prevRetard = event.retard?.[currentPlayerId] || 0;
+    const prevDepart = event.departAnticipe?.[currentPlayerId];
+
+    updateRsvp(event.id, currentPlayerId, status, prevRetard, prevDepart);
+    window.dispatchEvent(new CustomEvent('tour-presence-voted', {
+      detail: {
+        eventId: event.id,
+        playerId: currentPlayerId,
+        newStatus: status,
+        prevStatus,
+        prevRetard,
+        prevDepart
+      }
+    }));
   };
 
   const handleRetardChange = (e: React.ChangeEvent<HTMLInputElement>) => {
