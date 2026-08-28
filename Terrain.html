@@ -9,7 +9,7 @@
     <style>
         :root {
             --bg-color: #0b111e;
-            --panel-bg: rgba(18, 26, 43, 0.85);
+            --panel-bg: rgba(18, 26, 43, 0.88);
             --panel-border: rgba(255, 255, 255, 0.12);
             --primary: #3b82f6;
             --primary-hover: #2563eb;
@@ -17,8 +17,6 @@
             --danger: #ef4444;
             --text-primary: #f8fafc;
             --text-secondary: #94a3b8;
-            --pool-water: #0284c7;
-            --pool-lines: #ffffff;
         }
 
         * {
@@ -45,20 +43,21 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 10px 16px;
+            padding: 8px 16px;
             background: var(--panel-bg);
             backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--panel-border);
-            z-index: 10;
+            z-index: 20;
             flex-wrap: wrap;
             gap: 8px;
+            min-height: 48px;
         }
 
         .header-title {
             display: flex;
             align-items: center;
-            gap: 10px;
-            font-size: 1.1rem;
+            gap: 8px;
+            font-size: 1.05rem;
             font-weight: 700;
             letter-spacing: -0.02em;
         }
@@ -71,9 +70,10 @@
         .main-layout {
             display: flex;
             flex: 1;
-            height: calc(100vh - 60px);
             position: relative;
             overflow: hidden;
+            width: 100%;
+            height: 100%;
         }
 
         /* Zone centrale du terrain */
@@ -82,14 +82,16 @@
             display: flex;
             justify-content: center;
             align-items: center;
-            padding: 12px;
+            padding: 8px;
             position: relative;
             overflow: hidden;
+            width: 100%;
+            height: 100%;
         }
 
         #courtCanvas {
-            border-radius: 12px;
-            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.15);
             touch-action: none;
             cursor: grab;
             background: #0369a1;
@@ -102,31 +104,31 @@
         /* Panneau de contrôle flottant */
         .toolbar {
             position: absolute;
-            bottom: 20px;
+            bottom: 16px;
             left: 50%;
             transform: translateX(-50%);
             background: var(--panel-bg);
             backdrop-filter: blur(16px);
             border: 1px solid var(--panel-border);
-            border-radius: 16px;
-            padding: 8px 12px;
+            border-radius: 14px;
+            padding: 6px 12px;
             display: flex;
             align-items: center;
             gap: 8px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-            z-index: 20;
-            max-width: 95vw;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+            z-index: 30;
+            max-width: 96vw;
             overflow-x: auto;
         }
 
-        /* Boutons de la barre d'outils */
+        /* Boutons */
         .btn {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            padding: 8px 14px;
+            padding: 7px 12px;
             border-radius: 8px;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             font-weight: 600;
             border: 1px solid transparent;
             cursor: pointer;
@@ -137,19 +139,14 @@
         }
 
         .btn:hover {
-            background: rgba(255, 255, 255, 0.15);
-            transform: translateY(-1px);
-        }
-
-        .btn:active {
-            transform: translateY(0);
+            background: rgba(255, 255, 255, 0.16);
         }
 
         .btn.active {
             background: var(--primary);
             color: #fff;
             border-color: rgba(255, 255, 255, 0.3);
-            box-shadow: 0 0 14px rgba(59, 130, 246, 0.5);
+            box-shadow: 0 0 12px rgba(59, 130, 246, 0.45);
         }
 
         .btn.danger {
@@ -158,39 +155,34 @@
             border-color: rgba(239, 68, 68, 0.3);
         }
 
-        .btn.danger:hover {
-            background: rgba(239, 68, 68, 0.25);
-        }
-
-        /* Séparateur vertical */
         .divider {
             width: 1px;
-            height: 24px;
+            height: 22px;
             background: var(--panel-border);
-            margin: 0 4px;
+            margin: 0 2px;
         }
 
-        /* Sélecteur de joueur porteur */
+        /* Sélecteur de joueur */
         .player-selector-bar {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
         }
 
         .player-pill {
-            padding: 6px 10px;
+            padding: 5px 9px;
             border-radius: 6px;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 700;
             background: rgba(255, 255, 255, 0.06);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.12);
             color: var(--text-secondary);
             cursor: pointer;
             transition: all 0.15s;
         }
 
         .player-pill:hover {
-            background: rgba(255, 255, 255, 0.15);
+            background: rgba(255, 255, 255, 0.16);
             color: #fff;
         }
 
@@ -201,23 +193,24 @@
             box-shadow: 0 0 10px rgba(239, 68, 68, 0.6);
         }
 
-        /* Panneau d'informations & aide */
+        /* Panneau d'aide */
         .info-pill {
             position: absolute;
-            top: 20px;
-            left: 20px;
+            top: 14px;
+            left: 14px;
             background: var(--panel-bg);
             backdrop-filter: blur(12px);
             border: 1px solid var(--panel-border);
-            border-radius: 10px;
-            padding: 8px 14px;
-            font-size: 0.82rem;
+            border-radius: 8px;
+            padding: 6px 12px;
+            font-size: 0.8rem;
             color: var(--text-secondary);
             display: flex;
             align-items: center;
             gap: 8px;
             pointer-events: none;
             box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+            z-index: 10;
         }
 
         .badge-mode {
@@ -226,49 +219,21 @@
             padding: 2px 6px;
             border-radius: 4px;
             font-weight: 700;
-            font-size: 0.75rem;
-        }
-
-        /* Légende des épaules */
-        .legend {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            background: var(--panel-bg);
-            backdrop-filter: blur(12px);
-            border: 1px solid var(--panel-border);
-            border-radius: 10px;
-            padding: 10px 14px;
-            font-size: 0.8rem;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
-        }
-
-        .legend-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .legend-dot {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
+            font-size: 0.72rem;
         }
 
         @media (max-width: 768px) {
-            .legend, .info-pill {
+            .info-pill {
                 display: none;
             }
             .toolbar {
-                bottom: 10px;
-                padding: 6px 8px;
+                bottom: 8px;
+                padding: 4px 8px;
+                gap: 5px;
             }
             .btn {
-                padding: 6px 10px;
-                font-size: 0.78rem;
+                padding: 5px 8px;
+                font-size: 0.75rem;
             }
         }
     </style>
@@ -279,59 +244,40 @@
     <header>
         <div class="header-title">
             <span>🏊‍♂️ UWH Tactics</span>
-            <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-secondary);">Tableau Tactique Interactif</span>
+            <span id="orientation-indicator" style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary);">Terrain 25m × 15m</span>
         </div>
 
-        <div style="display: flex; gap: 8px; align-items: center;">
-            <button id="btn-toggle-opponents" class="btn" title="Afficher/Masquer les adversaires">
+        <div style="display: flex; gap: 6px; align-items: center;">
+            <button id="btn-toggle-opponents" class="btn" title="Afficher/Masquer les 6 adversaires">
                 🛡️ Adversaires : <span id="opp-status">OFF</span>
             </button>
-            <button id="btn-draw-mode" class="btn" title="Mode Dessin / Flèches tactiques">
+            <button id="btn-draw-mode" class="btn" title="Mode Traçage de flèches">
                 ✏️ Tracer
             </button>
             <button id="btn-clear-drawings" class="btn danger" title="Effacer les tracés">
                 🗑️
             </button>
-            <button id="btn-reset-pos" class="btn" title="Réinitialiser les positions">
-                ↺ Réinitialiser
+            <button id="btn-reset-pos" class="btn" title="Réinitialiser le terrain">
+                ↺ Reset
             </button>
         </div>
     </header>
 
     <!-- Zone principale -->
     <div class="main-layout">
-        <!-- Informations d'aide -->
         <div class="info-pill">
             <span id="mode-badge" class="badge-mode">MODE AUTO</span>
-            <span id="mode-help-text">Glissez le palet pour déplacer l'équipe avec orientation d'épaules dynamique.</span>
+            <span id="mode-help-text">Glissez n'importe où pour déplacer le palet en parallèle • Cliquez un joueur pour lui donner le palet.</span>
         </div>
 
-        <!-- Légende -->
-        <div class="legend">
-            <div style="font-weight: 700; margin-bottom: 4px; color: #fff;">Légende Nageurs</div>
-            <div class="legend-row">
-                <div class="legend-dot" style="background: #cfe2f3; border: 2px solid #000000;"></div>
-                <span>Équipe principale (Crosse noire)</span>
-            </div>
-            <div class="legend-row" id="legend-opp-row" style="display: none;">
-                <div class="legend-dot" style="background: #fee2e2; border: 2px solid #ffffff;"></div>
-                <span>Adversaires (Crosse blanche)</span>
-            </div>
-            <div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 4px; border-top: 1px solid var(--panel-border); padding-top: 4px;">
-                💡 La crosse et la tête indiquent l'orientation du joueur.
-            </div>
-        </div>
-
-        <!-- Viewport Canvas -->
         <div class="court-viewport">
             <canvas id="courtCanvas"></canvas>
         </div>
 
         <!-- Barre d'outils centrale -->
         <div class="toolbar">
-            <!-- Sélecteur de Mode -->
             <button id="btn-mode-auto" class="btn active">
-                🎯 Mode Auto (Palet)
+                🎯 Mode Auto
             </button>
             <button id="btn-mode-manual" class="btn">
                 ✋ Placement Libre
@@ -339,30 +285,59 @@
 
             <div class="divider"></div>
 
-            <!-- Formation -->
             <button id="btn-formation-toggle" class="btn">
                 Formation : <strong id="formation-name">3 - 3</strong>
             </button>
 
             <div class="divider"></div>
 
-            <!-- Porteur du palet (Mode Auto) -->
-            <span style="font-size: 0.78rem; color: var(--text-secondary); margin-right: 2px;">Palet à :</span>
-            <div class="player-selector-bar" id="player-pills-container">
-                <!-- Généré dynamiquement -->
-            </div>
+            <span style="font-size: 0.76rem; color: var(--text-secondary);">Palet :</span>
+            <div class="player-selector-bar" id="player-pills-container"></div>
         </div>
     </div>
 
     <script>
-        // ==========================================
-        // CONFIGURATION DU TERRAIN ET DU JEU (UWH)
-        // ==========================================
-        const courtWidth = 15;   // Largeur en mètres (axe X)
-        const courtLength = 25;  // Longueur en mètres (axe Y)
-        let scaleFactor = 20;    // Pixels par mètre calculés dynamiquement
+        // =========================================================================
+        // SYSTÈME DE COORDONNÉES ET GÉOMÉTRIE DU TERRAIN (25m x 15m)
+        // =========================================================================
+        // En coordonnées virtuelles de jeu :
+        // - Axe X = Largeur du terrain (0 à 15 mètres)
+        // - Axe Y = Longueur du terrain (0 à 25 mètres, de notre but Y=0 vers le but adverse Y=25)
+        const courtWidth = 15;   // Largeur en mètres
+        const courtLength = 25;  // Longueur en mètres
 
-        // Distances tactiques de formation
+        const canvas = document.getElementById('courtCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Orientation d'affichage : 'portrait' (vertical) ou 'landscape' (horizontal)
+        let isLandscape = false;
+        let scaleFactor = 20;
+        let offsetX = 0;
+        let offsetY = 0;
+
+        // États du jeu
+        let currentMode = 'auto'; // 'auto' (cinématique liée au palet) ou 'manual' (placement libre)
+        let currentFormation = '33'; // '33' ou '231'
+        let showOpponents = false;
+        let isDrawingMode = false;
+        let selectedPuckPlayer = null;
+
+        // Position du palet
+        let puckX = courtWidth / 2; // 7.5m
+        let puckY = courtLength / 2; // 12.5m
+
+        // Gestion du drag avec déplacement parallèle (offset)
+        let isDragging = false;
+        let dragTarget = null; // 'puck' | playerKey
+        let startPointerCourt = { x: 0, y: 0 };
+        let startObjectCourt = { x: 0, y: 0 };
+        let pointerHasMoved = false;
+
+        // Tracés tactiques
+        let drawings = [];
+        let currentDrawing = null;
+
+        // Constantes de distances géométriques (du code d'origine)
         const distBetweenForward = 1.0;
         const distBetweenMid = 1.4;
         const distFBPuck = 2.4;
@@ -370,357 +345,509 @@
         const distanceMilieuPuck = 1.2;
         const distEntreLigne = 1.8;
 
-        const canvas = document.getElementById('courtCanvas');
-        const ctx = canvas.getContext('2d');
+        // Structures de données pour les joueurs
+        let points33 = {};
+        let points231 = {};
+        let opponentPoints = {};
 
-        // États généraux
-        let currentMode = 'auto'; // 'auto' (synchronisé au palet) ou 'manual' (placement libre de chaque joueur)
-        let currentFormation = '33'; // '33' ou '231'
-        let showOpponents = false;
-        let isDrawingMode = false;
-        let selectedPuckPlayer = null; // Joueur qui contrôle le palet en mode auto
-        let selectedPlayerForDrag = null; // Joueur en cours de déplacement (mode manuel ou mode auto)
-        let isDraggingPuck = false;
-        let isDraggingPlayer = false;
+        // Orientation manuelle ou automatique des joueurs (en radians dans le repère terrain)
+        let playerAngles = {};
+        let opponentAngles = {};
 
-        // Position du palet
-        let puckX = courtWidth / 2;
-        let puckY = courtLength / 2;
-
-        // Tracés / Dessins tactiques
-        let drawings = []; // Lignes et flèches { type: 'arrow' | 'line', start: [x,y], end: [x,y], color: string }
-        let currentDrawing = null;
-
-        // Structure d'un joueur : { x, y, angle, role, label, color, line }
-        let teamPlayers = {};
-        let opponentPlayers = {};
-
-        // Initialisation des données des joueurs
         function initPlayers() {
-            if (currentFormation === '33') {
-                teamPlayers = {
-                    'AG':  { x: courtWidth/2 - 3, y: courtLength/2 - 2, angle: 0, label: 'AG',  line: 'avant',   color: '#3b82f6' },
-                    'AVC': { x: courtWidth/2,     y: courtLength/2 - 1.5, angle: 0, label: 'AVC', line: 'avant',   color: '#3b82f6' },
-                    'AD':  { x: courtWidth/2 + 3, y: courtLength/2 - 2, angle: 0, label: 'AD',  line: 'avant',   color: '#3b82f6' },
-                    'PG':  { x: courtWidth/2 - 2.5, y: courtLength/2 - 4.5, angle: 0, label: 'PG',  line: 'milieu',  color: '#10b981' },
-                    'AR':  { x: courtWidth/2,     y: courtLength/2 - 4, angle: 0, label: 'AR',  line: 'arriere', color: '#10b981' },
-                    'PD':  { x: courtWidth/2 + 2.5, y: courtLength/2 - 4.5, angle: 0, label: 'PD',  line: 'milieu',  color: '#10b981' }
-                };
-            } else {
-                teamPlayers = {
-                    'FL': { x: courtWidth/2 - 1.5, y: courtLength/2 - 1.5, angle: 0, label: 'FL', line: 'avant',   color: '#3b82f6' },
-                    'FR': { x: courtWidth/2 + 1.5, y: courtLength/2 - 1.5, angle: 0, label: 'FR', line: 'avant',   color: '#3b82f6' },
-                    'WL': { x: courtWidth/2 - 3.5, y: courtLength/2 - 3.5, angle: 0, label: 'WL', line: 'milieu',  color: '#10b981' },
-                    'C':  { x: courtWidth/2,       y: courtLength/2 - 3.5, angle: 0, label: 'C',  line: 'milieu',  color: '#10b981' },
-                    'WR': { x: courtWidth/2 + 3.5, y: courtLength/2 - 3.5, angle: 0, label: 'WR', line: 'milieu',  color: '#10b981' },
-                    'FB': { x: courtWidth/2,       y: courtLength/2 - 5.5, angle: 0, label: 'FB', line: 'arriere', color: '#eab308' }
-                };
-            }
+            // Positions par défaut 3-3
+            points33 = {
+                'AG':  [courtWidth/2 - 2.5, courtLength/2 - 2],
+                'AVC': [courtWidth/2,       courtLength/2 - 1.5],
+                'AD':  [courtWidth/2 + 2.5, courtLength/2 - 2],
+                'PG':  [courtWidth/2 - 2.2, courtLength/2 - 4.5],
+                'AR':  [courtWidth/2,       courtLength/2 - 4],
+                'PD':  [courtWidth/2 + 2.2, courtLength/2 - 4.5]
+            };
 
-            // Équipe adverse (défense en face, orientée vers le bas)
-            opponentPlayers = {
-                'O_AG':  { x: courtWidth/2 + 3, y: courtLength/2 + 2, angle: Math.PI, label: 'AG',  line: 'avant',   color: '#ef4444' },
-                'O_AVC': { x: courtWidth/2,     y: courtLength/2 + 1.5, angle: Math.PI, label: 'AVC', line: 'avant',   color: '#ef4444' },
-                'O_AD':  { x: courtWidth/2 - 3, y: courtLength/2 + 2, angle: Math.PI, label: 'AD',  line: 'avant',   color: '#ef4444' },
-                'O_PG':  { x: courtWidth/2 + 2.5, y: courtLength/2 + 4.5, angle: Math.PI, label: 'PG',  line: 'milieu',  color: '#f97316' },
-                'O_AR':  { x: courtWidth/2,     y: courtLength/2 + 4, angle: Math.PI, label: 'AR',  line: 'arriere', color: '#f97316' },
-                'O_PD':  { x: courtWidth/2 - 2.5, y: courtLength/2 + 4.5, angle: Math.PI, label: 'PD',  line: 'milieu',  color: '#f97316' }
+            // Positions par défaut 2-3-1
+            points231 = {
+                'FL': [courtWidth/2 - 1.5, courtLength/2 - 1.5],
+                'FR': [courtWidth/2 + 1.5, courtLength/2 - 1.5],
+                'WL': [courtWidth/2 - 3.2, courtLength/2 - 3.2],
+                'C':  [courtWidth/2,       courtLength/2 - 3.2],
+                'WR': [courtWidth/2 + 3.2, courtLength/2 - 3.2],
+                'FB': [courtWidth/2,       courtLength/2 - 5.2]
+            };
+
+            // Adversaires en face
+            opponentPoints = {
+                'O_AG':  [courtWidth/2 + 2.5, courtLength/2 + 2],
+                'O_AVC': [courtWidth/2,       courtLength/2 + 1.5],
+                'O_AD':  [courtWidth/2 - 2.5, courtLength/2 + 2],
+                'O_PG':  [courtWidth/2 + 2.2, courtLength/2 + 4.5],
+                'O_AR':  [courtWidth/2,       courtLength/2 + 4],
+                'O_PD':  [courtWidth/2 - 2.2, courtLength/2 + 4.5]
             };
 
             if (currentMode === 'auto') {
-                updateAutoTacticalPositions();
+                updateAutoPositions();
             }
             renderPills();
         }
 
-        // ==========================================
-        // CONVERSIONS COORDONNÉES RÉELLES ➔ CANVAS
-        // ==========================================
-        function courtToPixelX(x) {
-            return x * scaleFactor;
-        }
-
-        function courtToPixelY(y) {
-            return canvas.height - (y * scaleFactor); // Y inversé (0 en bas du terrain)
-        }
-
-        function pixelToCourtX(px) {
-            return px / scaleFactor;
-        }
-
-        function pixelToCourtY(py) {
-            return (canvas.height - py) / scaleFactor;
-        }
-
-        // ==========================================
-        // REDIMENSIONNEMENT DU CANVAS
-        // ==========================================
+        // =========================================================================
+        // GESTION DU RESPONSIVE ET DU CHANGEMENT D'ORIENTATION (PORTRAIT / PAYSAGE)
+        // =========================================================================
         function resizeCanvas() {
             const container = document.querySelector('.court-viewport');
-            const availableWidth = container.clientWidth - 24;
-            const availableHeight = container.clientHeight - 24;
+            const availableW = container.clientWidth - 16;
+            const availableH = container.clientHeight - 16;
 
-            const aspectRatio = courtWidth / courtLength; // 15 / 25 = 0.6
+            // Déterminer l'orientation optimale selon l'écran :
+            // Si écran plus large que haut ➔ Mode Paysage (horizontal 25m x 15m)
+            // Si écran plus haut que large ➔ Mode Portrait (vertical 15m x 25m)
+            isLandscape = availableW > availableH;
 
-            let width, height;
-            if (availableWidth / aspectRatio <= availableHeight) {
-                width = availableWidth;
-                height = availableWidth / aspectRatio;
+            const courtDisplayW = isLandscape ? courtLength : courtWidth;   // ex: 25 en paysage, 15 en portrait
+            const courtDisplayH = isLandscape ? courtWidth : courtLength;   // ex: 15 en paysage, 25 en portrait
+
+            const targetAspect = courtDisplayW / courtDisplayH;
+
+            let canvasW, canvasH;
+            if (availableW / targetAspect <= availableH) {
+                canvasW = availableW;
+                canvasH = availableW / targetAspect;
             } else {
-                height = availableHeight;
-                width = availableHeight * aspectRatio;
+                canvasH = availableH;
+                canvasW = availableH * targetAspect;
             }
 
-            canvas.width = Math.floor(width);
-            canvas.height = Math.floor(height);
-            scaleFactor = canvas.width / courtWidth;
+            canvas.width = Math.floor(canvasW);
+            canvas.height = Math.floor(canvasH);
+
+            scaleFactor = isLandscape ? (canvas.width / courtLength) : (canvas.width / courtWidth);
+
+            document.getElementById('orientation-indicator').textContent = isLandscape 
+                ? 'Vue Paysage (25m × 15m)' 
+                : 'Vue Portrait (15m × 25m)';
 
             render();
         }
 
         window.addEventListener('resize', resizeCanvas);
 
-        // ==========================================
-        // CALCULS GÉOMÉTRIQUES & CINÉMATIQUE (3-3 & 2-3-1)
-        // ==========================================
-        function calcRot(px) {
-            const angle = (px / courtWidth) * Math.PI;
-            return distBetweenForward * Math.cos(angle);
+        // =========================================================================
+        // CONVERSION COORDONNÉES TERRAIN (15x25) ➔ CANVAS PIXELS
+        // =========================================================================
+        // En Portrait : X terrain = X écran (de 0 à 15), Y terrain = Y écran inversé (de 0 à 25 vers le haut)
+        // En Paysage : X terrain = Y écran inversé (de 0 à 15 de bas en haut), Y terrain = X écran (de 0 à 25 de gauche à droite)
+        function courtToPixel(x, y) {
+            if (isLandscape) {
+                // En paysage : le terrain est couché horizontalement.
+                // Y terrain (longueur 0➔25) devient l'axe X de l'écran (gauche ➔ droite)
+                // X terrain (largeur 0➔15) devient l'axe Y de l'écran (haut ➔ bas)
+                const px = y * scaleFactor;
+                const py = (courtWidth - x) * scaleFactor;
+                return { x: px, y: py };
+            } else {
+                // En portrait : le terrain est debout verticalement.
+                // X terrain (largeur 0➔15) = axe X écran
+                // Y terrain (longueur 0➔25) = axe Y écran (inversé pour que Y=25 soit en haut)
+                const px = x * scaleFactor;
+                const py = canvas.height - (y * scaleFactor);
+                return { x: px, y: py };
+            }
         }
 
-        function updateAutoTacticalPositions() {
+        function pixelToCourt(px, py) {
+            if (isLandscape) {
+                const y = px / scaleFactor;
+                const x = courtWidth - (py / scaleFactor);
+                return { 
+                    x: Math.max(0, Math.min(courtWidth, x)), 
+                    y: Math.max(0, Math.min(courtLength, y)) 
+                };
+            } else {
+                const x = px / scaleFactor;
+                const y = (canvas.height - py) / scaleFactor;
+                return { 
+                    x: Math.max(0, Math.min(courtWidth, x)), 
+                    y: Math.max(0, Math.min(courtLength, y)) 
+                };
+            }
+        }
+
+        // =========================================================================
+        // RÈGLES DE RESTRICTION ET CINÉMATIQUE DU TERRAIN (3-3 & 2-3-1)
+        // =========================================================================
+        function calcRot231(px) {
+            let rot = (px / courtWidth) * Math.PI;
+            return distBetweenForward * Math.cos(rot);
+        }
+
+        function calcRot33(px) {
+            let rot = (px / courtWidth) * Math.PI;
+            return distBetweenForward * Math.cos(rot);
+        }
+
+        function updateAutoPositions() {
             const px = puckX;
             const py = puckY;
             const target = selectedPuckPlayer;
 
-            if (currentFormation === '33') {
-                const rot = calcRot(px);
+            if (currentFormation === '231') {
+                let rot = calcRot231(px);
+                let rotWL = rot < -0.4 ? -0.4 : rot;
+                let rotWR = rot > 0.4 ? 0.4 : rot;
+
+                // FL & FR
+                if (target === 'FL') {
+                    points231.FL = [px, py - 0.2];
+                    points231.FR = [px + distBetweenForward, py - 0.2];
+                } else if (target === 'FR') {
+                    points231.FL = [px - distBetweenForward, py - 0.2];
+                    points231.FR = [px, py - 0.2];
+                } else {
+                    points231.FL = [px - distBetweenForward, py - distanceAvantPuck];
+                    points231.FR = [px + distBetweenForward, py - distanceAvantPuck];
+                }
+
+                // C
+                if (target === 'C') {
+                    points231.C = [px, py - 0.2];
+                } else {
+                    points231.C = [px, py - distanceMilieuPuck];
+                }
+
+                // Restriction de zone pour le Centre (ne déborde pas sur les murs latéraux)
+                if (points231.C[0] < distBetweenMid) points231.C[0] = distBetweenMid;
+                else if (points231.C[0] > courtWidth - distBetweenMid) points231.C[0] = courtWidth - distBetweenMid;
+
+                // WL (Wing Left)
+                if (target === 'WL') {
+                    points231.WL = [px, py - 0.2];
+                } else {
+                    points231.WL = [points231.C[0] - distBetweenMid, points231.C[1] + rotWL];
+                }
+                // Règle imposée : L'ailier gauche ne va pas dans le mur droit
+                if (points231.WL[0] > courtWidth - 2 * distBetweenMid) {
+                    points231.WL[0] = courtWidth - 2 * distBetweenMid;
+                }
+
+                // WR (Wing Right)
+                if (target === 'WR') {
+                    points231.WR = [px, py - 0.2];
+                } else {
+                    points231.WR = [points231.C[0] + distBetweenMid, points231.C[1] - rotWR];
+                }
+                // Règle imposée : L'ailier droit ne va pas dans le mur gauche
+                if (points231.WR[0] < 2 * distBetweenMid) {
+                    points231.WR[0] = 2 * distBetweenMid;
+                }
+
+                // FB (Fullback / Arrière)
+                if (target === 'FB') {
+                    points231.FB = [px, py - 0.2];
+                } else {
+                    points231.FB = [points231.C[0], points231.C[1] - distFBPuck];
+                }
+
+                // Borner toutes les positions dans le terrain
+                for (let k in points231) {
+                    points231[k][0] = Math.max(0.6, Math.min(courtWidth - 0.6, points231[k][0]));
+                    points231[k][1] = Math.max(0.6, Math.min(courtLength - 0.6, points231[k][1]));
+                }
+
+            } else {
+                // Formation 3-3
+                const rot = calcRot33(px);
                 const rotWing = rot * 1.4;
 
                 // AG (Ailier Gauche)
-                if (target === 'AG') teamPlayers.AG.x = px, teamPlayers.AG.y = py - 0.2;
-                else if (target === 'AD') teamPlayers.AG.x = px - 2*distBetweenForward, teamPlayers.AG.y = py - 0.2 + rot;
-                else if (target === 'AVC') teamPlayers.AG.x = px - distBetweenForward, teamPlayers.AG.y = py - 0.2 + rot/2;
-                else teamPlayers.AG.x = px - distBetweenForward, teamPlayers.AG.y = py - 1.0 + rot;
+                if (target === 'AG') points33.AG = [px, py - 0.2];
+                else if (target === 'AD') points33.AG = [px - 2*distBetweenForward, py - 0.2 + rot];
+                else if (target === 'AVC') points33.AG = [px - distBetweenForward, py - 0.2 + rot/2];
+                else points33.AG = [px - distBetweenForward, py - 1.0 + rot];
+                // Restriction zone AG
+                if (points33.AG[0] > courtWidth - 2 * distBetweenForward) {
+                    points33.AG[0] = courtWidth - 2 * distBetweenForward;
+                }
 
                 // AVC (Avant Centre)
-                if (target === 'AVC') teamPlayers.AVC.x = px, teamPlayers.AVC.y = py - 0.2;
-                else if (target === 'AG') teamPlayers.AVC.x = px + distBetweenForward, teamPlayers.AVC.y = py - 0.2 - rot/2;
-                else if (target === 'AD') teamPlayers.AVC.x = px - distBetweenForward, teamPlayers.AVC.y = py - 0.2 + rot/2;
-                else teamPlayers.AVC.x = px, teamPlayers.AVC.y = py - 1.0;
+                if (target === 'AVC') points33.AVC = [px, py - 0.2];
+                else if (target === 'AG') points33.AVC = [px + distBetweenForward, py - 0.2 - rot/2];
+                else if (target === 'AD') points33.AVC = [px - distBetweenForward, py - 0.2 + rot/2];
+                else points33.AVC = [px, py - 1.0];
 
                 // AD (Ailier Droit)
-                if (target === 'AD') teamPlayers.AD.x = px, teamPlayers.AD.y = py - 0.2;
-                else if (target === 'AG') teamPlayers.AD.x = px + 2*distBetweenForward, teamPlayers.AD.y = py - 0.2 - rot;
-                else if (target === 'AVC') teamPlayers.AD.x = px + distBetweenForward, teamPlayers.AD.y = py - 0.2 - rot/2;
-                else teamPlayers.AD.x = px + distBetweenForward, teamPlayers.AD.y = py - 1.0 - rot;
+                if (target === 'AD') points33.AD = [px, py - 0.2];
+                else if (target === 'AG') points33.AD = [px + 2*distBetweenForward, py - 0.2 - rot];
+                else if (target === 'AVC') points33.AD = [px + distBetweenForward, py - 0.2 - rot/2];
+                else points33.AD = [px + distBetweenForward, py - 1.0 - rot];
+                // Restriction zone AD
+                if (points33.AD[0] < 2 * distBetweenForward) {
+                    points33.AD[0] = 2 * distBetweenForward;
+                }
 
                 // PG (Pivot Gauche)
-                if (target === 'PG') teamPlayers.PG.x = px, teamPlayers.PG.y = py - 0.2;
-                else teamPlayers.PG.x = teamPlayers.AG.x + 0.2, teamPlayers.PG.y = teamPlayers.AG.y - distEntreLigne + rotWing/2;
+                if (target === 'PG') points33.PG = [px, py - 0.2];
+                else points33.PG = [points33.AG[0] + 0.1, points33.AG[1] - distEntreLigne + rotWing/2];
 
-                // AR (Arrière / Centre)
-                if (target === 'AR') teamPlayers.AR.x = px, teamPlayers.AR.y = py - 0.2;
-                else teamPlayers.AR.x = teamPlayers.AVC.x, teamPlayers.AR.y = teamPlayers.AVC.y - distEntreLigne;
+                // AR (Arrière)
+                if (target === 'AR') points33.AR = [px, py - 0.2];
+                else points33.AR = [points33.AVC[0], points33.AVC[1] - distEntreLigne];
 
                 // PD (Pivot Droit)
-                if (target === 'PD') teamPlayers.PD.x = px, teamPlayers.PD.y = py - 0.2;
-                else teamPlayers.PD.x = teamPlayers.AD.x - 0.2, teamPlayers.PD.y = teamPlayers.AD.y - distEntreLigne - rotWing/2;
+                if (target === 'PD') points33.PD = [px, py - 0.2];
+                else points33.PD = [points33.AD[0] - 0.1, points33.AD[1] - distEntreLigne - rotWing/2];
 
-            } else {
-                // Formation 2-3-1
-                const rot = calcRot(px);
-
-                // FL (Forward Left)
-                if (target === 'FL') teamPlayers.FL.x = px, teamPlayers.FL.y = py - 0.2;
-                else teamPlayers.FL.x = px - distBetweenForward, teamPlayers.FL.y = py - distanceAvantPuck;
-
-                // FR (Forward Right)
-                if (target === 'FR') teamPlayers.FR.x = px, teamPlayers.FR.y = py - 0.2;
-                else teamPlayers.FR.x = px + distBetweenForward, teamPlayers.FR.y = py - distanceAvantPuck;
-
-                // C (Centre)
-                if (target === 'C') teamPlayers.C.x = px, teamPlayers.C.y = py - 0.2;
-                else teamPlayers.C.x = px, teamPlayers.C.y = py - distanceMilieuPuck;
-
-                // WL (Wing Left)
-                if (target === 'WL') teamPlayers.WL.x = px, teamPlayers.WL.y = py - 0.2;
-                else teamPlayers.WL.x = teamPlayers.C.x - distBetweenMid, teamPlayers.WL.y = teamPlayers.C.y + rot * 0.5;
-
-                // WR (Wing Right)
-                if (target === 'WR') teamPlayers.WR.x = px, teamPlayers.WR.y = py - 0.2;
-                else teamPlayers.WR.x = teamPlayers.C.x + distBetweenMid, teamPlayers.WR.y = teamPlayers.C.y - rot * 0.5;
-
-                // FB (Fullback / Arrière)
-                if (target === 'FB') teamPlayers.FB.x = px, teamPlayers.FB.y = py - 0.2;
-                else teamPlayers.FB.x = teamPlayers.C.x, teamPlayers.FB.y = teamPlayers.C.y - distFBPuck;
-            }
-
-            // Calcul de l'orientation des épaules pour chaque joueur vers le palet
-            for (let key in teamPlayers) {
-                const p = teamPlayers[key];
-                // Contraintes limites terrain
-                p.x = Math.max(0.6, Math.min(courtWidth - 0.6, p.x));
-                p.y = Math.max(0.6, Math.min(courtLength - 0.6, p.y));
-
-                // Angle orienté vers le palet (direction vers l'avant)
-                const dx = px - p.x;
-                const dy = py - p.y;
-                if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
-                    p.angle = Math.atan2(dy, dx) - Math.PI / 2;
-                } else {
-                    p.angle = 0; // Face vers le haut du terrain par défaut
+                // Borner toutes les positions dans le terrain
+                for (let k in points33) {
+                    points33[k][0] = Math.max(0.6, Math.min(courtWidth - 0.6, points33[k][0]));
+                    points33[k][1] = Math.max(0.6, Math.min(courtLength - 0.6, points33[k][1]));
                 }
             }
 
-            // Orientation des adversaires vers le palet (regard vers le bas)
-            for (let key in opponentPlayers) {
-                const p = opponentPlayers[key];
-                const dx = px - p.x;
-                const dy = py - p.y;
-                p.angle = Math.atan2(dy, dx) - Math.PI / 2;
+            // Calcul de l'orientation exacte des épaules vers le palet
+            const activeTeam = currentFormation === '33' ? points33 : points231;
+            for (let k in activeTeam) {
+                const p = activeTeam[k];
+                const pPix = courtToPixel(p[0], p[1]);
+                const puckPix = courtToPixel(px, py);
+
+                const sdx = puckPix.x - pPix.x;
+                const sdy = puckPix.y - pPix.y;
+
+                if (Math.hypot(sdx, sdy) > 4) {
+                    // Orientation fluide sans inversion :
+                    playerAngles[k] = Math.atan2(sdy, sdx) + Math.PI / 2;
+                } else {
+                    // Face au but adverse par défaut
+                    const goalPix = courtToPixel(courtWidth / 2, courtLength);
+                    playerAngles[k] = Math.atan2(goalPix.y - pPix.y, goalPix.x - pPix.x) + Math.PI / 2;
+                }
+            }
+
+            // Orientation des adversaires vers le palet
+            for (let k in opponentPoints) {
+                const p = opponentPoints[k];
+                const pPix = courtToPixel(p[0], p[1]);
+                const puckPix = courtToPixel(px, py);
+                const sdx = puckPix.x - pPix.x;
+                const sdy = puckPix.y - pPix.y;
+                opponentAngles[k] = Math.atan2(sdy, sdx) + Math.PI / 2;
             }
         }
 
-        // ==========================================
-        // DESSIN DU BASSIN & DES MARQUAGES OFFICIELS
-        // ==========================================
-        function drawPool() {
+        // =========================================================================
+        // DESSIN DU BASSIN : LIGNES OFFICIELLES, ARCS 1.5m/3m/1m, BISSECTRICES
+        // =========================================================================
+        function drawCourt() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            // Fond bleu eau profonde avec dégradé subtil
-            const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            // Eau du bassin avec léger dégradé aquatique
+            const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
             grad.addColorStop(0, '#0369a1');
             grad.addColorStop(0.5, '#0284c7');
             grad.addColorStop(1, '#0369a1');
             ctx.fillStyle = grad;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // Lignes de carrelage / fond subtil
+            // Quadrillage discret de fond
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
             ctx.lineWidth = 1;
             for (let x = 1; x < courtWidth; x += 1) {
+                const p1 = courtToPixel(x, 0);
+                const p2 = courtToPixel(x, courtLength);
                 ctx.beginPath();
-                ctx.moveTo(courtToPixelX(x), courtToPixelY(0));
-                ctx.lineTo(courtToPixelX(x), courtToPixelY(courtLength));
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
                 ctx.stroke();
             }
 
             // 1. Bordures du terrain
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 2.5;
             ctx.strokeRect(0, 0, canvas.width, canvas.height);
 
-            // 2. Zone de pénalité / zone des 3 mètres (lignes intérieures)
+            // 2. Zone des 3 mètres (rectangle intérieur en pointillés)
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
             ctx.lineWidth = 1.5;
             ctx.setLineDash([6, 6]);
+            const pTL = courtToPixel(3, courtLength - 3);
+            const pBR = courtToPixel(courtWidth - 3, 3);
             ctx.strokeRect(
-                courtToPixelX(3),
-                courtToPixelY(courtLength - 3),
-                courtToPixelX(courtWidth - 3) - courtToPixelX(3),
-                courtToPixelY(3) - courtToPixelY(courtLength - 3)
+                Math.min(pTL.x, pBR.x),
+                Math.min(pTL.y, pBR.y),
+                Math.abs(pBR.x - pTL.x),
+                Math.abs(pBR.y - pTL.y)
             );
-            ctx.setLineDash([]); // Reset dash
+            ctx.setLineDash([]);
 
             // 3. Ligne médiane
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
             ctx.lineWidth = 2;
+            const mid1 = courtToPixel(0, courtLength / 2);
+            const mid2 = courtToPixel(courtWidth, courtLength / 2);
             ctx.beginPath();
-            ctx.moveTo(courtToPixelX(0), courtToPixelY(courtLength / 2));
-            ctx.lineTo(courtToPixelX(courtWidth), courtToPixelY(courtLength / 2));
+            ctx.moveTo(mid1.x, mid1.y);
+            ctx.lineTo(mid2.x, mid2.y);
             ctx.stroke();
 
-            // 4. Cercle central (3m de diamètre)
+            // 4. Cercle central d'engagement (3m de diamètre ➔ r=1.5m)
+            const centerPix = courtToPixel(courtWidth / 2, courtLength / 2);
             ctx.beginPath();
-            ctx.arc(
-                courtToPixelX(courtWidth / 2),
-                courtToPixelY(courtLength / 2),
-                (3 / 2) * scaleFactor,
-                0,
-                2 * Math.PI
-            );
+            ctx.arc(centerPix.x, centerPix.y, 1.5 * scaleFactor, 0, Math.PI * 2);
             ctx.stroke();
 
-            // Point central d'engagement
-            ctx.fillStyle = '#fff';
+            ctx.fillStyle = '#ffffff';
             ctx.beginPath();
-            ctx.arc(courtToPixelX(courtWidth / 2), courtToPixelY(courtLength / 2), 4, 0, 2 * Math.PI);
+            ctx.arc(centerPix.x, centerPix.y, 3.5, 0, Math.PI * 2);
             ctx.fill();
 
-            // 5. Arcs de cercle des buts (haut et bas)
-            // But Haut
-            drawArc(courtWidth / 2, courtLength, 3, Math.PI, 2 * Math.PI, 'rgba(255,255,255,0.7)');
-            drawArc(courtWidth / 2, courtLength, 6, Math.PI, 2 * Math.PI, 'rgba(255,255,255,0.4)');
-            drawGoalTray(courtWidth / 2, courtLength, true);
+            // 5. BISSECTRICES DANS CHAQUE COIN SE PROLONGEANT JUSQU'À LEUR INTERSECTION
+            // Coins bas : (0,0) et (15,0) se croisent en (7.5, 7.5)
+            // Coins haut : (0,25) et (15,25) se croisent en (7.5, 17.5)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+            ctx.lineWidth = 1.5;
 
-            // But Bas
-            drawArc(courtWidth / 2, 0, 3, 0, Math.PI, 'rgba(255,255,255,0.7)');
-            drawArc(courtWidth / 2, 0, 6, 0, Math.PI, 'rgba(255,255,255,0.4)');
-            drawGoalTray(courtWidth / 2, 0, false);
+            const cBL = courtToPixel(0, 0);
+            const cBR = courtToPixel(courtWidth, 0);
+            const crossBottom = courtToPixel(courtWidth / 2, courtWidth / 2); // (7.5, 7.5)
 
-            // Watermark discret
+            ctx.beginPath();
+            ctx.moveTo(cBL.x, cBL.y);
+            ctx.lineTo(crossBottom.x, crossBottom.y);
+            ctx.lineTo(cBR.x, cBR.y);
+            ctx.stroke();
+
+            const cTL = courtToPixel(0, courtLength);
+            const cTR = courtToPixel(courtWidth, courtLength);
+            const crossTop = courtToPixel(courtWidth / 2, courtLength - (courtWidth / 2)); // (7.5, 17.5)
+
+            ctx.beginPath();
+            ctx.moveTo(cTL.x, cTL.y);
+            ctx.lineTo(crossTop.x, crossTop.y);
+            ctx.lineTo(cTR.x, cTR.y);
+            ctx.stroke();
+
+            // 6. ARCS DE CERCLE DE RAYON 1 MÈTRE DANS CHAQUE COIN
+            drawCornerArc(0, 0, 1.0);
+            drawCornerArc(courtWidth, 0, 1.0);
+            drawCornerArc(0, courtLength, 1.0);
+            drawCornerArc(courtWidth, courtLength, 1.0);
+
+            // 7. ARCS DE CERCLE SUR LES BUTS (RAYON 1.5m ET 3m) + GOULOTTES
+            drawGoalAreas();
+        }
+
+        // Dessin d'un arc de 1m dans un coin du terrain
+        function drawCornerArc(cx, cy, radiusMeters) {
+            const p = courtToPixel(cx, cy);
+            const rPix = radiusMeters * scaleFactor;
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+
+            if (!isLandscape) {
+                // Portrait
+                if (cx === 0 && cy === 0) ctx.arc(p.x, p.y, rPix, -Math.PI/2, 0);
+                else if (cx === courtWidth && cy === 0) ctx.arc(p.x, p.y, rPix, Math.PI, 3*Math.PI/2);
+                else if (cx === 0 && cy === courtLength) ctx.arc(p.x, p.y, rPix, 0, Math.PI/2);
+                else if (cx === courtWidth && cy === courtLength) ctx.arc(p.x, p.y, rPix, Math.PI/2, Math.PI);
+            } else {
+                // Paysage
+                if (cx === 0 && cy === 0) ctx.arc(p.x, p.y, rPix, -Math.PI, -Math.PI/2);
+                else if (cx === courtWidth && cy === 0) ctx.arc(p.x, p.y, rPix, Math.PI/2, Math.PI);
+                else if (cx === 0 && cy === courtLength) ctx.arc(p.x, p.y, rPix, -Math.PI/2, 0);
+                else if (cx === courtWidth && cy === courtLength) ctx.arc(p.x, p.y, rPix, 0, Math.PI/2);
+            }
+            ctx.stroke();
+        }
+
+        // Dessin des zones et arcs des buts (3m de large, arcs R=1.5m et R=3m)
+        function drawGoalAreas() {
+            // But 1 (Y = 0)
+            const g1 = courtToPixel(courtWidth / 2, 0);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.lineWidth = 1.5;
+
+            // Arc R=1.5m
+            ctx.beginPath();
+            ctx.arc(g1.x, g1.y, 1.5 * scaleFactor, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Arc R=3m
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.arc(g1.x, g1.y, 3.0 * scaleFactor, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // But 2 (Y = 25)
+            const g2 = courtToPixel(courtWidth / 2, courtLength);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.beginPath();
+            ctx.arc(g2.x, g2.y, 1.5 * scaleFactor, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.arc(g2.x, g2.y, 3.0 * scaleFactor, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Bacs à buts (Goulottes de 3m)
+            drawGoalBox(courtWidth / 2, 0);
+            drawGoalBox(courtWidth / 2, courtLength);
+        }
+
+        function drawGoalBox(cx, cy) {
+            const p1 = courtToPixel(cx - 1.5, cy);
+            const p2 = courtToPixel(cx + 1.5, cy);
+            const widthPix = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+            const depthPix = 0.5 * scaleFactor;
+
             ctx.save();
-            ctx.font = 'bold 12px sans-serif';
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'bottom';
-            ctx.fillText('UWH TACTICS • 25m × 15m', canvas.width - 10, canvas.height - 8);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+
+            const centerP = courtToPixel(cx, cy);
+            ctx.translate(centerP.x, centerP.y);
+
+            if (isLandscape) {
+                if (cy === 0) ctx.fillRect(0, -widthPix/2, depthPix, widthPix), ctx.strokeRect(0, -widthPix/2, depthPix, widthPix);
+                else ctx.fillRect(-depthPix, -widthPix/2, depthPix, widthPix), ctx.strokeRect(-depthPix, -widthPix/2, depthPix, widthPix);
+            } else {
+                if (cy === 0) ctx.fillRect(-widthPix/2, -depthPix, widthPix, depthPix), ctx.strokeRect(-widthPix/2, -depthPix, widthPix, depthPix);
+                else ctx.fillRect(-widthPix/2, 0, widthPix, depthPix), ctx.strokeRect(-widthPix/2, 0, widthPix, depthPix);
+            }
             ctx.restore();
         }
 
-        function drawArc(x, y, diameter, startAngle, endAngle, color) {
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.arc(courtToPixelX(x), courtToPixelY(y), (diameter / 2) * scaleFactor, startAngle, endAngle);
-            ctx.stroke();
-        }
-
-        // Dessin de la goulotte de but (3m de large)
-        function drawGoalTray(centerX, y, isTop) {
-            const goalWidth = 3 * scaleFactor;
-            const goalDepth = 0.5 * scaleFactor;
-            const px = courtToPixelX(centerX) - goalWidth / 2;
-            const py = isTop ? 0 : canvas.height - goalDepth;
-
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-            ctx.strokeStyle = '#f8fafc';
-            ctx.lineWidth = 2;
-            ctx.fillRect(px, py, goalWidth, goalDepth);
-            ctx.strokeRect(px, py, goalWidth, goalDepth);
-        }
-
-        // ==========================================
-        // DESSIN DES JOUEURS SELON LE MODÈLE OFFICIEL (SVG / JPG)
-        // ==========================================
+        // =========================================================================
+        // DESSIN ANATOMIQUE DU JOUEUR (MODÈLE SVG / JPG OFFICIEL)
+        // =========================================================================
         function drawSwimmer(x, y, angle, label, isOpponent, isSelected) {
-            const px = courtToPixelX(x);
-            const py = courtToPixelY(y);
+            const p = courtToPixel(x, y);
 
             ctx.save();
-            ctx.translate(px, py);
-            ctx.rotate(angle); // Rotation selon la direction de nage
+            ctx.translate(p.x, p.y);
+            ctx.rotate(angle);
 
-            // Échelle de rendu fluide selon la taille du terrain
             const s = Math.max(0.65, Math.min(1.4, scaleFactor / 22));
 
-            // Ombre portée sous le joueur
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+            // Ombre au sol
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
             ctx.shadowBlur = 6 * s;
             ctx.shadowOffsetX = 0;
             ctx.shadowOffsetY = 3 * s;
 
-            // Couleurs fidèles au modèle
-            const bodyColor = isOpponent ? '#fee2e2' : '#cfe2f3'; // Bleu ciel ou blanc/rosé
+            const bodyColor = isOpponent ? '#fee2e2' : '#cfe2f3';
             const armColor = isOpponent ? '#fca5a5' : '#a5b4c2';
-            const stickColor = isOpponent ? '#ffffff' : '#000000'; // Crosse blanche vs noire
+            const stickColor = isOpponent ? '#ffffff' : '#000000';
             const strokeColor = '#000000';
 
             ctx.lineWidth = 1.2 * s;
             ctx.strokeStyle = strokeColor;
 
-            // 1. Palmes (Triangle évasé à l'arrière)
+            // 1. Palmes arrière (Triangle évasé)
             ctx.fillStyle = bodyColor;
             ctx.beginPath();
             ctx.moveTo(0, 7 * s);
@@ -730,45 +857,40 @@
             ctx.fill();
             ctx.stroke();
 
-            // 2. Bras armé incurvé (flanc droit ➔ avant de la tête)
+            // 2. Bras droit armé incurvé vers l'avant
             ctx.fillStyle = armColor;
             ctx.beginPath();
-            // Courbe extérieure du bras
             ctx.moveTo(5.8 * s, -1 * s);
             ctx.bezierCurveTo(15 * s, -2 * s, 15 * s, -18 * s, 4 * s, -20 * s);
-            // Extrémité du poignet
             ctx.lineTo(4 * s, -17.5 * s);
-            // Courbe intérieure du bras
             ctx.bezierCurveTo(12 * s, -16 * s, 12 * s, -4 * s, 5.8 * s, 2 * s);
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
 
-            // 3. Corps / Torse (Ovale vertical)
+            // 3. Torse (Ovale anatomique)
             ctx.fillStyle = bodyColor;
             ctx.beginPath();
             ctx.ellipse(0, 0, 7 * s, 11 * s, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
 
-            // 4. Tête / Bonnet (Cercle au dessus du torse)
+            // 4. Tête / Bonnet
             ctx.fillStyle = bodyColor;
             ctx.beginPath();
             ctx.arc(0, -14 * s, 5 * s, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
 
-            // 5. Crosse de hockey subaquatique tenue devant la tête
-            ctx.shadowBlur = 0; // Crosse nette
+            // 5. Crosse tenue en main devant la tête
+            ctx.shadowBlur = 0;
             ctx.fillStyle = stickColor;
             ctx.strokeStyle = strokeColor;
             ctx.lineWidth = 1 * s;
 
             ctx.beginPath();
-            // Manche horizontal devant la tête
             ctx.moveTo(4 * s, -20.5 * s);
             ctx.lineTo(-4.5 * s, -20.5 * s);
-            // Bec / spatule recourbée vers le bas
             ctx.bezierCurveTo(-6.8 * s, -20.5 * s, -6.8 * s, -16.5 * s, -5 * s, -16.5 * s);
             ctx.lineTo(-4 * s, -16.5 * s);
             ctx.lineTo(-4 * s, -19 * s);
@@ -777,14 +899,14 @@
             ctx.fill();
             ctx.stroke();
 
-            // 6. Label / Poste inscrit en gras dans le torse
+            // 6. Numéro ou Nom du poste
             ctx.fillStyle = '#000000';
             ctx.font = `bold ${Math.round(8.5 * s)}px -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(label, 0, 0);
 
-            // 7. Halo lumineux si le joueur est sélectionné
+            // 7. Halo de sélection
             if (isSelected) {
                 ctx.strokeStyle = '#3b82f6';
                 ctx.lineWidth = 2.5 * s;
@@ -796,117 +918,111 @@
             ctx.restore();
         }
 
-        // ==========================================
+        // =========================================================================
         // DESSIN DU PALET
-        // ==========================================
+        // =========================================================================
         function drawPuck() {
-            const px = courtToPixelX(puckX);
-            const py = courtToPixelY(puckY);
+            const p = courtToPixel(puckX, puckY);
             const radius = Math.max(9, scaleFactor * 0.45);
 
             ctx.save();
-            // Lueur rouge
             ctx.shadowColor = '#ef4444';
             ctx.shadowBlur = 14;
 
-            // Disque extérieur noir avec liseré rouge
             ctx.fillStyle = '#ef4444';
             ctx.beginPath();
-            ctx.arc(px, py, radius, 0, Math.PI * 2);
+            ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
             ctx.fill();
 
             ctx.fillStyle = '#0f172a';
             ctx.beginPath();
-            ctx.arc(px, py, radius * 0.65, 0, Math.PI * 2);
+            ctx.arc(p.x, p.y, radius * 0.65, 0, Math.PI * 2);
             ctx.fill();
 
             ctx.restore();
         }
 
-        // ==========================================
+        // =========================================================================
         // DESSIN DES TRACÉS TACTIQUES (FLÈCHES)
-        // ==========================================
+        // =========================================================================
         function drawDrawings() {
             drawings.forEach(d => {
-                const sx = courtToPixelX(d.start[0]);
-                const sy = courtToPixelY(d.start[1]);
-                const ex = courtToPixelX(d.end[0]);
-                const ey = courtToPixelY(d.end[1]);
+                const s = courtToPixel(d.start.x, d.start.y);
+                const e = courtToPixel(d.end.x, d.end.y);
 
                 ctx.save();
                 ctx.strokeStyle = d.color || '#f59e0b';
                 ctx.lineWidth = 3;
                 ctx.fillStyle = d.color || '#f59e0b';
 
-                // Ligne
                 ctx.beginPath();
-                ctx.moveTo(sx, sy);
-                ctx.lineTo(ex, ey);
+                ctx.moveTo(s.x, s.y);
+                ctx.lineTo(e.x, e.y);
                 ctx.stroke();
 
-                // Pointe de flèche
-                const angle = Math.atan2(ey - sy, ex - sx);
+                const angle = Math.atan2(e.y - s.y, e.x - s.x);
                 const headlen = 12;
                 ctx.beginPath();
-                ctx.moveTo(ex, ey);
-                ctx.lineTo(ex - headlen * Math.cos(angle - Math.PI / 6), ey - headlen * Math.sin(angle - Math.PI / 6));
-                ctx.lineTo(ex - headlen * Math.cos(angle + Math.PI / 6), ey - headlen * Math.sin(angle + Math.PI / 6));
+                ctx.moveTo(e.x, e.y);
+                ctx.lineTo(e.x - headlen * Math.cos(angle - Math.PI / 6), e.y - headlen * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(e.x - headlen * Math.cos(angle + Math.PI / 6), e.y - headlen * Math.sin(angle + Math.PI / 6));
                 ctx.closePath();
                 ctx.fill();
 
                 ctx.restore();
             });
 
-            // Dessin en cours
             if (currentDrawing) {
-                const sx = courtToPixelX(currentDrawing.start[0]);
-                const sy = courtToPixelY(currentDrawing.start[1]);
-                const ex = courtToPixelX(currentDrawing.end[0]);
-                const ey = courtToPixelY(currentDrawing.end[1]);
+                const s = courtToPixel(currentDrawing.start.x, currentDrawing.start.y);
+                const e = courtToPixel(currentDrawing.end.x, currentDrawing.end.y);
 
                 ctx.save();
                 ctx.strokeStyle = '#f59e0b';
                 ctx.setLineDash([6, 4]);
                 ctx.lineWidth = 2.5;
                 ctx.beginPath();
-                ctx.moveTo(sx, sy);
-                ctx.lineTo(ex, ey);
+                ctx.moveTo(s.x, s.y);
+                ctx.lineTo(e.x, e.y);
                 ctx.stroke();
                 ctx.restore();
             }
         }
 
-        // ==========================================
-        // RENDU GLOBAL DU CANVAS
-        // ==========================================
+        // =========================================================================
+        // RENDU GLOBAL
+        // =========================================================================
         function render() {
-            drawPool();
+            drawCourt();
             drawDrawings();
 
-            // Dessin de l'équipe principale (Crosses noires)
-            for (let key in teamPlayers) {
-                const p = teamPlayers[key];
-                const isSelected = (selectedPuckPlayer === key) || (selectedPlayerForDrag === key);
-                drawSwimmer(p.x, p.y, p.angle, p.label, false, isSelected);
+            // Équipe principale
+            const activeTeam = currentFormation === '33' ? points33 : points231;
+            for (let k in activeTeam) {
+                const p = activeTeam[k];
+                const angle = playerAngles[k] || 0;
+                const isSelected = (selectedPuckPlayer === k) || (dragTarget === k);
+                drawSwimmer(p[0], p[1], angle, k, false, isSelected);
             }
 
-            // Dessin des adversaires si activés (Crosses blanches)
+            // Équipe adverse
             if (showOpponents) {
-                for (let key in opponentPlayers) {
-                    const p = opponentPlayers[key];
-                    const isSelected = (selectedPlayerForDrag === key);
-                    drawSwimmer(p.x, p.y, p.angle, p.label, true, isSelected);
+                for (let k in opponentPoints) {
+                    const p = opponentPoints[k];
+                    const angle = opponentAngles[k] || Math.PI;
+                    const isSelected = (dragTarget === k);
+                    const label = k.replace('O_', '');
+                    drawSwimmer(p[0], p[1], angle, label, true, isSelected);
                 }
             }
 
-            // Dessin du palet
+            // Palet
             drawPuck();
         }
 
-        // ==========================================
-        // GESTIONNAIRE D'ÉVÉNEMENTS (SOURIS & TACTILE)
-        // ==========================================
-        function getPointerCourtPos(e) {
+        // =========================================================================
+        // GESTION DES INTERACTIONS : DÉPLACEMENT PARALLÈLE, CLIC & FLUIDITÉ
+        // =========================================================================
+        function getPointerPos(e) {
             const rect = canvas.getBoundingClientRect();
             let clientX, clientY;
             if (e.touches && e.touches.length > 0) {
@@ -918,133 +1034,161 @@
             }
             const px = clientX - rect.left;
             const py = clientY - rect.top;
-            return [pixelToCourtX(px), pixelToCourtY(py)];
+            return {
+                pixel: { x: px, y: py },
+                court: pixelToCourt(px, py)
+            };
         }
 
-        function findClickedPlayer(cx, cy) {
-            const clickRadius = 0.9; // Rayon de détection en mètres
+        function findClickedPlayer(courtPos) {
+            const clickDist = 1.0; // Tolérance de clic en mètres
+            const activeTeam = currentFormation === '33' ? points33 : points231;
 
             // Équipe principale
-            for (let key in teamPlayers) {
-                const p = teamPlayers[key];
-                const dist = Math.hypot(cx - p.x, cy - p.y);
-                if (dist <= clickRadius) return { team: 'main', key };
+            for (let k in activeTeam) {
+                const p = activeTeam[k];
+                if (Math.hypot(courtPos.x - p[0], courtPos.y - p[1]) <= clickDist) {
+                    return { type: 'main', key: k };
+                }
             }
 
             // Équipe adverse
             if (showOpponents) {
-                for (let key in opponentPlayers) {
-                    const p = opponentPlayers[key];
-                    const dist = Math.hypot(cx - p.x, cy - p.y);
-                    if (dist <= clickRadius) return { team: 'opp', key };
+                for (let k in opponentPoints) {
+                    const p = opponentPoints[k];
+                    if (Math.hypot(courtPos.x - p[0], courtPos.y - p[1]) <= clickDist) {
+                        return { type: 'opp', key: k };
+                    }
                 }
             }
 
             return null;
         }
 
-        function isPuckClicked(cx, cy) {
-            return Math.hypot(cx - puckX, cy - puckY) <= 0.8;
-        }
-
-        // START (Mousedown / Touchstart)
         function handlePointerStart(e) {
             e.preventDefault();
-            const [cx, cy] = getPointerCourtPos(e);
+            const pos = getPointerPos(e);
+            startPointerCourt = pos.court;
+            pointerHasMoved = false;
 
             if (isDrawingMode) {
-                currentDrawing = { start: [cx, cy], end: [cx, cy], color: '#f59e0b' };
+                currentDrawing = { start: pos.court, end: pos.court, color: '#f59e0b' };
                 render();
                 return;
             }
 
-            const clickedPlayer = findClickedPlayer(cx, cy);
+            const clickedPlayer = findClickedPlayer(pos.court);
 
             if (currentMode === 'manual') {
-                // Mode Manuel : déplacement libre du joueur cliqué ou du palet
+                // Mode Manuel : déplacement libre
                 if (clickedPlayer) {
-                    selectedPlayerForDrag = clickedPlayer.key;
-                    isDraggingPlayer = true;
-                } else if (isPuckClicked(cx, cy)) {
-                    isDraggingPuck = true;
+                    dragTarget = clickedPlayer.key;
+                    const pool = clickedPlayer.type === 'main' 
+                        ? (currentFormation === '33' ? points33 : points231)
+                        : opponentPoints;
+                    startObjectCourt = { x: pool[dragTarget][0], y: pool[dragTarget][1] };
+                    isDragging = true;
+                } else {
+                    // Clic sur le palet ou sur le terrain pour glisser en parallèle
+                    dragTarget = 'puck';
+                    startObjectCourt = { x: puckX, y: puckY };
+                    isDragging = true;
                 }
             } else {
-                // Mode Auto : Si on clique un joueur, il devient porteur de balle
-                if (clickedPlayer && clickedPlayer.team === 'main') {
+                // Mode Auto :
+                if (clickedPlayer && clickedPlayer.type === 'main') {
+                    // Clic joueur ➔ devient porteur du palet
                     if (selectedPuckPlayer === clickedPlayer.key) {
                         selectedPuckPlayer = null;
                     } else {
                         selectedPuckPlayer = clickedPlayer.key;
                     }
-                    updateAutoTacticalPositions();
+                    updateAutoPositions();
                     renderPills();
                 } else {
-                    // Sinon on déplace le palet
-                    puckX = Math.max(0.3, Math.min(courtWidth - 0.3, cx));
-                    puckY = Math.max(0.3, Math.min(courtLength - 0.3, cy));
-                    isDraggingPuck = true;
-                    updateAutoTacticalPositions();
+                    // Glisser pour déplacer le palet en parallèle sans le cacher sous le doigt !
+                    dragTarget = 'puck';
+                    startObjectCourt = { x: puckX, y: puckY };
+                    isDragging = true;
                 }
             }
 
             render();
         }
 
-        // MOVE (Mousemove / Touchmove)
         function handlePointerMove(e) {
-            if (!isDraggingPuck && !isDraggingPlayer && !currentDrawing) return;
+            if (!isDragging && !currentDrawing) return;
             e.preventDefault();
-            const [cx, cy] = getPointerCourtPos(e);
+            const pos = getPointerPos(e);
+
+            const deltaX = pos.court.x - startPointerCourt.x;
+            const deltaY = pos.court.y - startPointerCourt.y;
+
+            if (Math.hypot(deltaX, deltaY) > 0.05) {
+                pointerHasMoved = true;
+            }
 
             if (isDrawingMode && currentDrawing) {
-                currentDrawing.end = [cx, cy];
+                currentDrawing.end = pos.court;
                 render();
                 return;
             }
 
             if (currentMode === 'manual') {
-                if (isDraggingPlayer && selectedPlayerForDrag) {
-                    const pool = teamPlayers[selectedPlayerForDrag] || opponentPlayers[selectedPlayerForDrag];
-                    if (pool) {
-                        const prevX = pool.x;
-                        const prevY = pool.y;
-                        pool.x = Math.max(0.6, Math.min(courtWidth - 0.6, cx));
-                        pool.y = Math.max(0.6, Math.min(courtLength - 0.6, cy));
+                if (dragTarget && dragTarget !== 'puck') {
+                    // Déplacement d'un joueur en mode manuel
+                    const isMain = dragTarget in (currentFormation === '33' ? points33 : points231);
+                    const pool = isMain ? (currentFormation === '33' ? points33 : points231) : opponentPoints;
+                    const angles = isMain ? playerAngles : opponentAngles;
 
-                        // Ajuster l'angle selon la direction de glissement
-                        const dx = pool.x - prevX;
-                        const dy = pool.y - prevY;
-                        if (Math.hypot(dx, dy) > 0.05) {
-                            pool.angle = Math.atan2(dy, dx) - Math.PI / 2;
-                        }
+                    const prevX = pool[dragTarget][0];
+                    const prevY = pool[dragTarget][1];
+
+                    pool[dragTarget][0] = Math.max(0.6, Math.min(courtWidth - 0.6, startObjectCourt.x + deltaX));
+                    pool[dragTarget][1] = Math.max(0.6, Math.min(courtLength - 0.6, startObjectCourt.y + deltaY));
+
+                    // Orientation fluide des épaules selon la direction de déplacement
+                    const p1 = courtToPixel(prevX, prevY);
+                    const p2 = courtToPixel(pool[dragTarget][0], pool[dragTarget][1]);
+                    const sdx = p2.x - p1.x;
+                    const sdy = p2.y - p1.y;
+
+                    if (Math.hypot(sdx, sdy) > 1.5) {
+                        angles[dragTarget] = Math.atan2(sdy, sdx) + Math.PI / 2;
                     }
-                } else if (isDraggingPuck) {
-                    puckX = Math.max(0.3, Math.min(courtWidth - 0.3, cx));
-                    puckY = Math.max(0.3, Math.min(courtLength - 0.3, cy));
+                } else if (dragTarget === 'puck') {
+                    puckX = Math.max(0.3, Math.min(courtWidth - 0.3, startObjectCourt.x + deltaX));
+                    puckY = Math.max(0.3, Math.min(courtLength - 0.3, startObjectCourt.y + deltaY));
                 }
             } else {
-                // Mode Auto : le déplacement du palet repositionne l'équipe
-                if (isDraggingPuck) {
-                    puckX = Math.max(0.3, Math.min(courtWidth - 0.3, cx));
-                    puckY = Math.max(0.3, Math.min(courtLength - 0.3, cy));
-                    updateAutoTacticalPositions();
+                // Mode Auto : déplacement fluide du palet en parallèle avec repositionnement d'équipe
+                if (dragTarget === 'puck') {
+                    puckX = Math.max(0.3, Math.min(courtWidth - 0.3, startObjectCourt.x + deltaX));
+                    puckY = Math.max(0.3, Math.min(courtLength - 0.3, startObjectCourt.y + deltaY));
+                    updateAutoPositions();
                 }
             }
 
             render();
         }
 
-        // END (Mouseup / Touchend)
-        function handlePointerEnd() {
+        function handlePointerEnd(e) {
             if (isDrawingMode && currentDrawing) {
-                if (Math.hypot(currentDrawing.end[0] - currentDrawing.start[0], currentDrawing.end[1] - currentDrawing.start[1]) > 0.4) {
+                if (Math.hypot(currentDrawing.end.x - currentDrawing.start.x, currentDrawing.end.y - currentDrawing.start.y) > 0.3) {
                     drawings.push(currentDrawing);
                 }
                 currentDrawing = null;
             }
-            isDraggingPuck = false;
-            isDraggingPlayer = false;
-            selectedPlayerForDrag = null;
+
+            // Si c'était un simple tap / clic sans glisser en mode auto sur le terrain ➔ téléporter le palet
+            if (isDragging && !pointerHasMoved && dragTarget === 'puck' && currentMode === 'auto') {
+                puckX = Math.max(0.3, Math.min(courtWidth - 0.3, startPointerCourt.x));
+                puckY = Math.max(0.3, Math.min(courtLength - 0.3, startPointerCourt.y));
+                updateAutoPositions();
+            }
+
+            isDragging = false;
+            dragTarget = null;
             render();
         }
 
@@ -1056,16 +1200,15 @@
         window.addEventListener('touchmove', handlePointerMove, { passive: false });
         window.addEventListener('touchend', handlePointerEnd);
 
-        // ==========================================
-        // UI & CONTRÔLES INTERACTIFS
-        // ==========================================
+        // =========================================================================
+        // BOUTONS & INTERFACE UTILISATEUR
+        // =========================================================================
         const btnModeAuto = document.getElementById('btn-mode-auto');
         const btnModeManual = document.getElementById('btn-mode-manual');
         const btnFormation = document.getElementById('btn-formation-toggle');
         const formationNameEl = document.getElementById('formation-name');
         const btnOpponents = document.getElementById('btn-toggle-opponents');
         const oppStatusEl = document.getElementById('opp-status');
-        const legendOppRow = document.getElementById('legend-opp-row');
         const btnDrawMode = document.getElementById('btn-draw-mode');
         const btnClearDrawings = document.getElementById('btn-clear-drawings');
         const btnResetPos = document.getElementById('btn-reset-pos');
@@ -1073,15 +1216,14 @@
         const modeHelpTextEl = document.getElementById('mode-help-text');
         const pillsContainer = document.getElementById('player-pills-container');
 
-        // Bascule Mode Auto / Mode Manuel
         btnModeAuto.addEventListener('click', () => {
             currentMode = 'auto';
             btnModeAuto.classList.add('active');
             btnModeManual.classList.remove('active');
             modeBadgeEl.textContent = 'MODE AUTO';
             modeBadgeEl.style.background = 'var(--primary)';
-            modeHelpTextEl.textContent = "Glissez le palet pour déplacer l'équipe avec orientation d'épaules dynamique.";
-            updateAutoTacticalPositions();
+            modeHelpTextEl.textContent = "Glissez n'importe où pour déplacer le palet en parallèle • Cliquez un joueur pour lui donner le palet.";
+            updateAutoPositions();
             render();
         });
 
@@ -1089,13 +1231,12 @@
             currentMode = 'manual';
             btnModeManual.classList.add('active');
             btnModeAuto.classList.remove('active');
-            modeBadgeEl.textContent = 'MODE PLACEMENT LIBRE';
+            modeBadgeEl.textContent = 'PLACEMENT LIBRE';
             modeBadgeEl.style.background = 'var(--accent)';
-            modeHelpTextEl.textContent = 'Déplacez chaque joueur et le palet librement sans contrainte géométrique.';
+            modeHelpTextEl.textContent = "Déplacez chaque joueur et le palet librement n'importe où sur le terrain.";
             render();
         });
 
-        // Bascule Formation
         btnFormation.addEventListener('click', () => {
             currentFormation = currentFormation === '33' ? '231' : '33';
             formationNameEl.textContent = currentFormation === '33' ? '3 - 3' : '2 - 3 - 1';
@@ -1104,30 +1245,25 @@
             render();
         });
 
-        // Afficher / Masquer adversaires
         btnOpponents.addEventListener('click', () => {
             showOpponents = !showOpponents;
             oppStatusEl.textContent = showOpponents ? 'ON' : 'OFF';
             btnOpponents.classList.toggle('active', showOpponents);
-            legendOppRow.style.display = showOpponents ? 'flex' : 'none';
             render();
         });
 
-        // Mode Dessin
         btnDrawMode.addEventListener('click', () => {
             isDrawingMode = !isDrawingMode;
             btnDrawMode.classList.toggle('active', isDrawingMode);
             canvas.style.cursor = isDrawingMode ? 'crosshair' : 'grab';
         });
 
-        // Effacer les dessins
         btnClearDrawings.addEventListener('click', () => {
             drawings = [];
             currentDrawing = null;
             render();
         });
 
-        // Réinitialiser les positions
         btnResetPos.addEventListener('click', () => {
             puckX = courtWidth / 2;
             puckY = courtLength / 2;
@@ -1137,21 +1273,21 @@
             render();
         });
 
-        // Rendu des pastilles de sélection de joueur porteur du palet
         function renderPills() {
             pillsContainer.innerHTML = '';
-            for (let key in teamPlayers) {
+            const activeTeam = currentFormation === '33' ? points33 : points231;
+            for (let k in activeTeam) {
                 const pill = document.createElement('div');
-                pill.className = 'player-pill' + (selectedPuckPlayer === key ? ' selected' : '');
-                pill.textContent = key;
+                pill.className = 'player-pill' + (selectedPuckPlayer === k ? ' selected' : '');
+                pill.textContent = k;
                 pill.addEventListener('click', () => {
-                    if (selectedPuckPlayer === key) {
+                    if (selectedPuckPlayer === k) {
                         selectedPuckPlayer = null;
                     } else {
-                        selectedPuckPlayer = key;
+                        selectedPuckPlayer = k;
                     }
                     if (currentMode === 'auto') {
-                        updateAutoTacticalPositions();
+                        updateAutoPositions();
                     }
                     renderPills();
                     render();
@@ -1160,9 +1296,7 @@
             }
         }
 
-        // ==========================================
-        // INITIALISATION AU CHARGEMENT
-        // ==========================================
+        // Démarrage
         function init() {
             initPlayers();
             resizeCanvas();
