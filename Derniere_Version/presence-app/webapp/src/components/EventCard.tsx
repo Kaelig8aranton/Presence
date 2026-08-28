@@ -676,7 +676,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               >
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', flex: '1 1 auto' }}>
                   <span style={{ color: 'var(--text-secondary)', fontWeight: 600, marginRight: '4px', whiteSpace: 'nowrap' }}>
-                    {teamName} :
+                    {teamName} ({playersList.length}) :
                   </span>
                   {playersList.map(p => {
                     const hasRetard = p.retard && p.retard > 0;
