@@ -8,6 +8,7 @@ import { OnlineBadge } from '../components/OnlineBadge';
 import { Plus, Film } from 'lucide-react';
 import type { EventData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
+import { parseComment } from '../utils/commentUtils';
 
 
 import { useSearchParams } from 'react-router-dom';
@@ -106,7 +107,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
-      handleToggleViewMode(viewMode === 'detailed' ? 'compact' : 'detailed');
+      const nextMode = viewMode === 'detailed' ? 'compact' : viewMode === 'compact' ? 'comments' : 'detailed';
+      handleToggleViewMode(nextMode);
     }
     lastTapRef.current = now;
   };
@@ -181,13 +183,13 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     return myTeams.some(t => t.id_equipe === selectedTeamIdForTimeline);
   })();
 
-  const [viewMode, setViewMode] = useState<'detailed' | 'compact'>(() => {
-    return (localStorage.getItem('timelineViewMode') as 'detailed' | 'compact') || 'detailed';
+  const [viewMode, setViewMode] = useState<'detailed' | 'compact' | 'comments'>(() => {
+    return (localStorage.getItem('timelineViewMode') as 'detailed' | 'compact' | 'comments') || 'detailed';
   });
 
   useEffect(() => {
     const handleStorage = () => {
-      const mode = localStorage.getItem('timelineViewMode') as 'detailed' | 'compact';
+      const mode = localStorage.getItem('timelineViewMode') as 'detailed' | 'compact' | 'comments';
       if (mode && mode !== viewMode) setViewMode(mode);
     };
     window.addEventListener('storage', handleStorage);
@@ -285,11 +287,18 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     }
   });
 
+  const eventsToDisplay = viewMode === 'comments'
+    ? filteredEvents.filter(ev => {
+        const parsed = parseComment(ev.commentaire);
+        return (parsed.text && parsed.text.trim().length > 0) || (parsed.images && parsed.images.length > 0);
+      })
+    : filteredEvents;
+
   // Séparer les événements en "À venir" et "Séances passées"
   const upcomingEvents: EventData[] = [];
   const pastEvents: EventData[] = [];
 
-  filteredEvents.forEach(ev => {
+  eventsToDisplay.forEach(ev => {
     if (isEventPassed(ev)) {
       pastEvents.push(ev);
     } else {
@@ -334,7 +343,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     }
   }, [viewMode]);
 
-  const handleToggleViewMode = (newMode: 'detailed' | 'compact') => {
+  const handleToggleViewMode = (newMode: 'detailed' | 'compact' | 'comments') => {
     if (newMode === viewMode) return;
 
     const eventElements = rootRef.current?.querySelectorAll('[data-event-id]');
@@ -675,11 +684,13 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
         </div>
       ) : (
         <div id="timeline-content">
-          {filteredEvents.length === 0 ? (
+          {eventsToDisplay.length === 0 ? (
             <p className="text-center text-secondary">
-              {activeTab === 'club' 
-                ? "Aucun événement club pour l'instant." 
-                : "Aucune séance ou carnet d'entraînement pour cette équipe."}
+              {viewMode === 'comments'
+                ? "Aucun événement avec commentaire."
+                : (activeTab === 'club' 
+                    ? "Aucun événement club pour l'instant." 
+                    : "Aucune séance ou carnet d'entraînement pour cette équipe.")}
             </p>
           ) : (
             <>
@@ -762,7 +773,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
           background: 'var(--surface-color)', 
           backdropFilter: 'var(--glass-blur)',
           WebkitBackdropFilter: 'var(--glass-blur)',
-          padding: '4.5px', 
+          padding: '4px', 
           borderRadius: '12px', 
           border: '1px solid var(--surface-border)',
           boxShadow: 'var(--shadow-lg), var(--shadow-glow)'
@@ -774,10 +785,10 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               background: viewMode === 'detailed' ? 'var(--primary-color)' : 'transparent',
               color: 'var(--text-primary)',
               border: 'none',
-              padding: '8px 16px',
+              padding: '7px 12px',
               borderRadius: '8px',
               cursor: 'pointer',
-              fontSize: '0.85rem',
+              fontSize: '0.82rem',
               fontWeight: '600',
               transition: 'all 0.2s ease',
               margin: 0
@@ -792,16 +803,34 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               background: viewMode === 'compact' ? 'var(--primary-color)' : 'transparent',
               color: 'var(--text-primary)',
               border: 'none',
-              padding: '8px 16px',
+              padding: '7px 12px',
               borderRadius: '8px',
               cursor: 'pointer',
-              fontSize: '0.85rem',
+              fontSize: '0.82rem',
               fontWeight: '600',
               transition: 'all 0.2s ease',
               margin: 0
             }}
           >
             Compacte
+          </button>
+          <button 
+            type="button"
+            onClick={() => handleToggleViewMode('comments')}
+            style={{ 
+              background: viewMode === 'comments' ? 'var(--primary-color)' : 'transparent',
+              color: 'var(--text-primary)',
+              border: 'none',
+              padding: '7px 12px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '0.82rem',
+              fontWeight: '600',
+              transition: 'all 0.2s ease',
+              margin: 0
+            }}
+          >
+            Commentaires
           </button>
         </div>
       )}

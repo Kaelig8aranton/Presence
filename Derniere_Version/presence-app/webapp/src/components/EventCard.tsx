@@ -12,7 +12,7 @@ import { parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../ut
 interface EventCardProps {
   event: EventData;
   onClick?: () => void;
-  viewMode?: 'detailed' | 'compact';
+  viewMode?: 'detailed' | 'compact' | 'comments';
 }
 
 export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode = 'detailed' }) => {
@@ -160,6 +160,153 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
 
   const daysCount = getDaysDuration(event.date, event.dateEnd);
   const dateRangeFormatted = formatEventDateRange(event.date, event.dateEnd);
+
+  if (viewMode === 'comments') {
+    return (
+      <div 
+        className="event-card comments-card" 
+        onClick={onClick} 
+        style={{ 
+          cursor: onClick ? 'pointer' : 'default',
+          padding: '16px 20px',
+          borderRadius: '16px',
+          background: 'var(--list-bg)',
+          border: isCanceled ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid var(--surface-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+          marginBottom: '12px',
+          transition: 'background 0.2s ease, border-color 0.2s ease',
+          opacity: isCanceled ? 0.6 : 1
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = 'var(--hover-bg)';
+          e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.6)' : 'var(--surface-border)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = 'var(--list-bg)';
+          e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.4)' : 'var(--surface-border)';
+        }}
+      >
+        {/* Header row: Date, Title / Lieu, Nb Présents */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <span className="badge" style={{
+              background: isCanceled ? 'rgba(239, 68, 68, 0.15)' : 'var(--primary-color)',
+              color: isCanceled ? '#ef4444' : '#fff',
+              border: isCanceled ? '1px solid rgba(239, 68, 68, 0.3)' : 'none',
+              fontWeight: 'bold',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}>
+              <Calendar size={13} style={{ flexShrink: 0 }} />
+              {dateRangeFormatted}
+            </span>
+
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: '500' }}>
+              ⏰ {event.startTime} - {event.endTime}
+            </span>
+
+            <span style={{ 
+              fontWeight: 700, 
+              fontSize: '1rem', 
+              color: isCanceled ? '#9ca3af' : 'var(--text-primary)',
+              textDecoration: isCanceled ? 'line-through' : 'none'
+            }}>
+              {titleText}
+              {teamsText && (
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginLeft: '6px', fontWeight: 'normal' }}>
+                  ({teamsText})
+                </span>
+              )}
+            </span>
+
+            {event.lieu && (
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: '500', textDecoration: isCanceled ? 'line-through' : 'none' }}>
+                📍 {event.lieu}
+              </span>
+            )}
+          </div>
+
+          <span className="badge" style={{ 
+            background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', 
+            color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)',
+            fontWeight: 600,
+            fontSize: '0.82rem'
+          }}>
+            {presentsCount} présent{presentsCount > 1 ? 's' : ''}
+          </span>
+        </div>
+
+        {/* Comment text */}
+        {parsedComment.text && parsedComment.text.trim() && (
+          <div style={{ 
+            background: 'var(--surface-color)', 
+            padding: '12px 16px', 
+            borderRadius: '10px', 
+            border: '1px solid var(--surface-border)',
+            fontSize: '0.92rem', 
+            color: 'var(--text-primary)',
+            lineHeight: '1.5',
+            whiteSpace: 'pre-wrap',
+            textDecoration: isCanceled ? 'line-through' : 'none'
+          }}>
+            📝 {parsedComment.text}
+          </div>
+        )}
+
+        {/* Comment images */}
+        {parsedComment.images && parsedComment.images.length > 0 && (
+          <div
+            style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', opacity: isCanceled ? 0.5 : 1 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {parsedComment.images.map((img, idx) => (
+              <img 
+                key={idx} 
+                src={img} 
+                alt={`Comment image ${idx}`}
+                onClick={() => setLightboxImg(img)}
+                style={{
+                  width: '60px',
+                  height: '60px',
+                  borderRadius: '8px',
+                  objectFit: 'cover',
+                  border: '1px solid var(--surface-border)',
+                  cursor: 'zoom-in'
+                }}
+                title="Cliquer pour agrandir"
+              />
+            ))}
+          </div>
+        )}
+
+        {lightboxImg && (
+          <div
+            onClick={(e) => { e.stopPropagation(); setLightboxImg(null); }}
+            style={{
+              position: 'fixed',
+              top: 0, left: 0, right: 0, bottom: 0,
+              background: 'rgba(0,0,0,0.85)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 9999,
+              cursor: 'zoom-out',
+              padding: '20px'
+            }}
+          >
+            <img
+              src={lightboxImg}
+              alt="Agrandissement"
+              style={{ maxWidth: '90vw', maxHeight: '90vh', borderRadius: '12px', boxShadow: '0 8px 32px rgba(0,0,0,0.5)' }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (viewMode === 'compact') {
     return (
@@ -669,7 +816,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                   display: 'flex', 
                   justifyContent: 'space-between',
                   alignItems: 'center', 
-                  flexWrap: 'wrap',
+                  flexWrap: index === 0 ? 'wrap-reverse' : 'wrap',
                   gap: '8px', 
                   fontSize: '0.85rem' 
                 }}
