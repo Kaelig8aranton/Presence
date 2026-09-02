@@ -18,8 +18,9 @@ const API_URL = '/api';
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     try {
+      const savedToken = localStorage.getItem('token');
       const savedUserStr = localStorage.getItem('user');
-      return savedUserStr ? JSON.parse(savedUserStr) : null;
+      return (savedToken && savedUserStr) ? JSON.parse(savedUserStr) : null;
     } catch {
       return null;
     }
@@ -96,6 +97,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           console.error("Auth verification failed (network error or offline)", e);
           // We keep the optimistic load, so user stays logged in while offline
         }
+      } else {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        setUser(null);
+        setToken(null);
       }
       setLoading(false);
     };

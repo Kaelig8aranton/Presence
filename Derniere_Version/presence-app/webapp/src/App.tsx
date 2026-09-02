@@ -118,6 +118,10 @@ const SwipeLayout: React.FC = () => {
 
   // Scroll to index with animation when location changes via bottom nav click or link
   useEffect(() => {
+    if (!user && (location.pathname === '/teams' || location.pathname === '/players' || location.pathname === '/hors-club')) {
+      navigate('/' + location.search, { replace: true });
+      return;
+    }
     // Si la navigation provient d'un swipe au doigt, ne surtout pas relancer de scroll programmatique
     if (isNavigatingFromSwipeRef.current) {
       isNavigatingFromSwipeRef.current = false;
@@ -125,7 +129,7 @@ const SwipeLayout: React.FC = () => {
     }
     const index = getIndexFromPath(location.pathname);
     scrollToPage(index, !isInitialMountRef.current);
-  }, [location.pathname, user]);
+  }, [location.pathname, user, navigate, location.search]);
 
   // Observer to update location on swipe
   useEffect(() => {
