@@ -2688,9 +2688,12 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
           {/* 5. SECTION NOTIFICATIONS */}
           {activeSection === 'notifications' && user && (
             <div className="event-card">
-              <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
+              <h3 style={{ fontSize: '1.1rem', margin: '0 0 8px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
                 Notifications
               </h3>
+              <p style={{ fontStyle: 'italic', fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+                Vous pouvez toujours vous mettre un rappel via votre propre calendrier.
+              </p>
               {!user ? (
                 <p className="text-secondary" style={{ fontSize: '0.9rem' }}>
                   Veuillez vous connecter pour gérer vos préférences de notifications personnalisées.
@@ -2948,8 +2951,9 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                       </div>
                     </div>
                   )}
-                  <p style={{ fontStyle: 'italic', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '16px', marginBottom: 0, borderTop: '1px solid var(--surface-border)', paddingTop: '12px' }}>
-                    Vous pouvez toujours vous mettre un rappel via votre calendrier.
+
+                  <p style={{ fontStyle: 'italic', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '20px', marginBottom: 0, borderTop: '1px solid var(--surface-border)', paddingTop: '12px' }}>
+                    Vous pouvez toujours vous mettre un rappel via votre propre calendrier.
                   </p>
                 </div>
               )}
