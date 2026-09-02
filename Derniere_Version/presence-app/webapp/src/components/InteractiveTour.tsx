@@ -221,9 +221,9 @@ export const InteractiveTour: React.FC = () => {
   // Clé unique par utilisateur connecté
   const promptStorageKey = user ? `presence_tutorial_prompted_${user.id}` : null;
 
-  // 1. Proposer automatiquement le tutoriel UNIQUEMENT pour les utilisateurs connectés au 1er lancement
+  // 1. Proposer automatiquement le tutoriel UNIQUEMENT pour les utilisateurs connectés au 1er lancement (après la définition du mot de passe)
   useEffect(() => {
-    if (!user || !promptStorageKey) return;
+    if (!user || user.mustChangePassword || !promptStorageKey) return;
 
     const hasPrompted = localStorage.getItem(promptStorageKey);
     if (!hasPrompted) {
@@ -232,7 +232,7 @@ export const InteractiveTour: React.FC = () => {
       }, 800);
       return () => clearTimeout(timer);
     }
-  }, [user, promptStorageKey]);
+  }, [user, user?.mustChangePassword, promptStorageKey]);
 
   // 2. Écouteur global pour lancer le tutoriel (depuis les Paramètres)
   useEffect(() => {
