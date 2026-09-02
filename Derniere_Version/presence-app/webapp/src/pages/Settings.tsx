@@ -2948,6 +2948,9 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                       </div>
                     </div>
                   )}
+                  <p style={{ fontStyle: 'italic', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '16px', marginBottom: 0, borderTop: '1px solid var(--surface-border)', paddingTop: '12px' }}>
+                    Vous pouvez toujours vous mettre un rappel via votre calendrier.
+                  </p>
                 </div>
               )}
 

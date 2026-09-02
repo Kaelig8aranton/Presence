@@ -81,7 +81,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           if (res.ok) {
             const data = await res.json();
             setUser(data.user);
-            setToken(savedToken);
+            const validToken = data.token || savedToken;
+            setToken(validToken);
+            localStorage.setItem('token', validToken);
             localStorage.setItem('user', JSON.stringify(data.user));
           } else if (res.status === 401 || res.status === 403) {
             // Token expired or explicitly invalid

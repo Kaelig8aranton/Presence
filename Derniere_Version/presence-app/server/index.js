@@ -60,7 +60,7 @@ if (!JWT_SECRET) {
 // plupart des joueurs a se reconnecter a presque chaque visite, ce qui pousse aux
 // mots de passe faibles et notes quelque part -- le remede serait pire que le mal.
 // Surchargeable via JWT_EXPIRES_IN si le besoin evolue (cf. .env.example).
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '365d';
 
 // Finding securite #6 (corrige le 18/07/2026) : AVANT, cors() sans options
 // autorisait TOUTE origine a faire des requetes avec credentials/Authorization
@@ -771,10 +771,16 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 app.get('/api/auth/me', authenticateToken, async (req, res) => {
   try {
     const db = await getDb();
-    const user = await db.get('SELECT id, username, role, player_id, is_super_admin, must_change_password, password_compliant FROM users WHERE id = ?', [req.user.id]);
+    const user = await db.get('SELECT id, username, role, player_id, is_super_admin, must_change_password, password_compliant, token_version FROM users WHERE id = ?', [req.user.id]);
     if (user) {
       const passwordCompliantBool = user.password_compliant === 1 ? true : (user.password_compliant === -1 ? false : null);
+      const newToken = jwt.sign(
+        { id: user.id, username: user.username, role: user.role, playerId: user.player_id, isSuperAdmin: !!user.is_super_admin, mustChangePassword: !!user.must_change_password, passwordCompliant: passwordCompliantBool, tokenVersion: user.token_version || 0 },
+        JWT_SECRET,
+        { expiresIn: JWT_EXPIRES_IN }
+      );
       return res.json({
+        token: newToken,
         user: {
           id: user.id,
           username: user.username,

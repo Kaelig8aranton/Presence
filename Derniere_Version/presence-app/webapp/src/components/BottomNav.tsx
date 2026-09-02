@@ -31,7 +31,9 @@ export const BottomNav: React.FC = () => {
     navigate('/settings?section=profile');
   };
   
-  const paths = ['/hors-club', '/', '/teams', '/players', '/settings'];
+  const paths = user 
+    ? ['/hors-club', '/', '/teams', '/players', '/settings']
+    : ['/', '/settings'];
     
   const isTimelineActive = location.pathname === '/' || location.pathname === '/hors-club';
 

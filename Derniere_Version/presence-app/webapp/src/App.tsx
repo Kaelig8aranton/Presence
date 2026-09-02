@@ -9,17 +9,21 @@ import { VideosView } from './pages/VideosView';
 import { BottomNav } from './components/BottomNav';
 import { MustChangePasswordModal } from './components/MustChangePasswordModal';
 import { InteractiveTour } from './components/InteractiveTour';
-
-const paths = ['/hors-club', '/', '/teams', '/players', '/settings'];
+import { useAuth } from './context/AuthContext';
 
 const SwipeLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const containerRef = useRef<HTMLDivElement>(null);
+  const { user } = useAuth();
   
+  const paths = user 
+    ? ['/hors-club', '/', '/teams', '/players', '/settings']
+    : ['/', '/settings'];
+
   const getIndexFromPath = (pathname: string) => {
     const idx = paths.indexOf(pathname);
-    return idx !== -1 ? idx : 1; // Default to index 1 (Timeline club)
+    return idx !== -1 ? idx : (user ? 1 : 0);
   };
 
   const [activeIndex, setActiveIndex] = useState(() => getIndexFromPath(location.pathname));
@@ -88,7 +92,7 @@ const SwipeLayout: React.FC = () => {
     };
     window.addEventListener('lock-swipe-navigation', handleLock);
     return () => window.removeEventListener('lock-swipe-navigation', handleLock);
-  }, [location.pathname]);
+  }, [location.pathname, user]);
 
   // Adjust scroll position on true window resize
   useEffect(() => {
@@ -110,7 +114,7 @@ const SwipeLayout: React.FC = () => {
       window.removeEventListener('resize', handleResize);
       clearTimeout(resizeTimeout);
     };
-  }, [location.pathname]);
+  }, [location.pathname, user]);
 
   // Scroll to index with animation when location changes via bottom nav click or link
   useEffect(() => {
@@ -121,7 +125,7 @@ const SwipeLayout: React.FC = () => {
     }
     const index = getIndexFromPath(location.pathname);
     scrollToPage(index, !isInitialMountRef.current);
-  }, [location.pathname]);
+  }, [location.pathname, user]);
 
   // Observer to update location on swipe
   useEffect(() => {
@@ -150,7 +154,7 @@ const SwipeLayout: React.FC = () => {
       container.removeEventListener('scroll', handleScroll);
       clearTimeout(timeout);
     };
-  }, [activeIndex, navigate, location.search]);
+  }, [activeIndex, navigate, location.search, paths, location.pathname]);
 
   // Pull-to-refresh implementation (glisser de haut en bas pour recharger)
   const [pullDistance, setPullDistance] = useState(0);
@@ -258,21 +262,34 @@ const SwipeLayout: React.FC = () => {
         }}
         className="hide-scrollbar"
       >
-        <div className="swipe-page" style={pageStyle}>
-          <Timeline tabProp="team" isActiveView={activeIndex === 0} />
-        </div>
-        <div className="swipe-page" style={pageStyle}>
-          <Timeline tabProp="club" isActiveView={activeIndex === 1} />
-        </div>
-        <div className="swipe-page" style={pageStyle}>
-          <Teams isActiveView={activeIndex === 2} />
-        </div>
-        <div className="swipe-page" style={pageStyle}>
-          <Players isActiveView={activeIndex === 3} />
-        </div>
-        <div className="swipe-page" style={pageStyle}>
-          <Settings isActiveView={activeIndex === 4} />
-        </div>
+        {user ? (
+          <>
+            <div className="swipe-page" style={pageStyle}>
+              <Timeline tabProp="team" isActiveView={activeIndex === 0} />
+            </div>
+            <div className="swipe-page" style={pageStyle}>
+              <Timeline tabProp="club" isActiveView={activeIndex === 1} />
+            </div>
+            <div className="swipe-page" style={pageStyle}>
+              <Teams isActiveView={activeIndex === 2} />
+            </div>
+            <div className="swipe-page" style={pageStyle}>
+              <Players isActiveView={activeIndex === 3} />
+            </div>
+            <div className="swipe-page" style={pageStyle}>
+              <Settings isActiveView={activeIndex === 4} />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="swipe-page" style={pageStyle}>
+              <Timeline tabProp="club" isActiveView={activeIndex === 0} />
+            </div>
+            <div className="swipe-page" style={pageStyle}>
+              <Settings isActiveView={activeIndex === 1} />
+            </div>
+          </>
+        )}
       </div>
     </>
   );
