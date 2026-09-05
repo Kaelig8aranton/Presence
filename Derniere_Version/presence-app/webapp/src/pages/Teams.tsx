@@ -26,6 +26,8 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   const [playerSearch, setPlayerSearch] = useState('');
   const [showCoachSearch, setShowCoachSearch] = useState(false);
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
+  const [showRapidTeamSearch, setShowRapidTeamSearch] = useState(false);
+  const [rapidQuery, setRapidQuery] = useState('');
   
   // États du formulaire
   const [teamName, setTeamName] = useState('');
@@ -912,7 +914,28 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             <h3>{editingTeamId ? "Modifier l'équipe" : "Nouvelle équipe"}</h3>
             
             <form onSubmit={handleFormSubmit}>
-              <label htmlFor="team-name-input">Appelation de l'équipe* :</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <label htmlFor="team-name-input" style={{ margin: 0 }}>Appellation de l'équipe* :</label>
+                <button
+                  type="button"
+                  onClick={() => setShowRapidTeamSearch(true)}
+                  style={{
+                    background: 'rgba(59, 130, 246, 0.18)',
+                    border: '1px solid rgba(59, 130, 246, 0.4)',
+                    color: '#60a5fa',
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Search size={13} /> Saisie rapide
+                </button>
+              </div>
               <input 
                 type="text" 
                 id="team-name-input"
@@ -1127,6 +1150,113 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Saisie rapide composition d'équipe */}
+      {showRapidTeamSearch && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: '100dvh',
+          maxHeight: '100dvh',
+          background: 'var(--modal-bg)',
+          zIndex: 9999,
+          display: 'flex',
+          flexDirection: 'column',
+          padding: '16px',
+          paddingTop: 'calc(12px + env(safe-area-inset-top, 12px))'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+            <h4 style={{ color: 'var(--text-primary)', fontSize: '1.05rem', margin: 0 }}>🔍 Saisie rapide des membres</h4>
+            <button
+              type="button"
+              onClick={() => {
+                setShowRapidTeamSearch(false);
+                setRapidQuery('');
+              }}
+              style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          <input
+            type="search"
+            autoFocus
+            placeholder="Rechercher un membre ou joueur..."
+            value={rapidQuery}
+            onChange={(e) => setRapidQuery(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '10px 12px',
+              borderRadius: '8px',
+              border: '1px solid var(--surface-border)',
+              background: 'var(--input-bg)',
+              color: 'var(--text-primary)',
+              fontSize: '0.95rem',
+              marginBottom: '12px'
+            }}
+          />
+
+          <div className="checkbox-list" style={{ flex: 1, overflowY: 'auto', marginBottom: 0 }}>
+            {data.players
+              .filter(p => {
+                if (!rapidQuery.trim()) return true;
+                const q = rapidQuery.toLowerCase().trim();
+                const name = `${p.firstName} ${p.lastName || ''} ${shortNamesMap[p.id] || ''}`.toLowerCase();
+                return name.includes(q);
+              })
+              .sort((a, b) => a.firstName.localeCompare(b.firstName))
+              .map(p => {
+                const isPlayer = teamPlayers.includes(p.id);
+                const isCoach = teamCoaches.includes(p.id);
+                return (
+                  <div key={p.id} className="checkbox-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px' }}>
+                    <span style={{ fontWeight: 500, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                      {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}
+                    </span>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleCoachCheckboxChange(p.id, !isCoach)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          border: isCoach ? '1px solid #3b82f6' : '1px solid var(--surface-border)',
+                          background: isCoach ? 'rgba(59, 130, 246, 0.25)' : 'var(--hover-bg)',
+                          color: isCoach ? '#60a5fa' : 'var(--text-secondary)',
+                          fontSize: '0.8rem',
+                          fontWeight: isCoach ? 'bold' : 'normal',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {isCoach ? '✓ Coach' : '+ Coach'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePlayerCheckboxChange(p.id, !isPlayer)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          border: isPlayer ? '1px solid #10b981' : '1px solid var(--surface-border)',
+                          background: isPlayer ? 'rgba(16, 185, 129, 0.25)' : 'var(--hover-bg)',
+                          color: isPlayer ? '#34d399' : 'var(--text-secondary)',
+                          fontSize: '0.8rem',
+                          fontWeight: isPlayer ? 'bold' : 'normal',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {isPlayer ? '✓ Joueur' : '+ Joueur'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         </div>
       )}

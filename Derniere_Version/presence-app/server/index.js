@@ -830,12 +830,8 @@ app.post('/api/auth/users', authenticateToken, requireAdmin, async (req, res) =>
     return res.status(400).json({ error: pwdError });
   }
 
-  // Seul le super-admin peut creer un compte admin. Un admin ordinaire ne peut
-  // creer que des comptes joueur, sans quoi il pourrait fabriquer un autre
-  // compte admin pour contourner la restriction ci-dessus.
-  if (role === 'admin' && !req.user.isSuperAdmin) {
-    return res.status(403).json({ error: 'Seul le super-administrateur peut créer un compte administrateur.' });
-  }
+  // Les admins peuvent créer n'importe quel rôle (joueur ou admin).
+  // La restriction d'action sur les comptes admins existants s'applique lors de la modification/retrogradation.
 
   try {
     const db = await getDb();
@@ -887,8 +883,8 @@ app.delete('/api/auth/users/:id', authenticateToken, requireAdmin, async (req, r
     }
 
     const user = await db.get('SELECT username, role FROM users WHERE id = ?', [id]);
-    // Un admin ordinaire ne peut pas supprimer un autre compte admin/super-admin.
-    if (user && user.role === 'admin' && !req.user.isSuperAdmin) {
+    // Seul Kaëlig et Lucas peuvent supprimer un autre compte administrateur.
+    if (user && user.role === 'admin' && !req.user.isSuperAdmin && !isAccountUnlocker(req.user)) {
       return res.status(403).json({ error: 'Action non autorisée sur ce compte administrateur.' });
     }
 
@@ -912,14 +908,16 @@ app.put('/api/auth/users/:id', authenticateToken, requireAdmin, async (req, res)
     }
 
     const isSelf = req.user.id === user.id;
-    // Un admin ordinaire ne peut pas modifier un autre compte admin/super-admin
-    // (mot de passe, rôle, fiche joueur liée) — seul le super-admin le peut.
-    if (user.role === 'admin' && !req.user.isSuperAdmin && !isSelf) {
-      return res.status(403).json({ error: 'Action non autorisée sur ce compte administrateur.' });
+    const isSuperAdminOrUnlocker = req.user.isSuperAdmin || isAccountUnlocker(req.user);
+
+    // Rétrogradation Admin -> Joueur : réservée exclusivement à Kaëlig et Lucas.
+    if (user.role === 'admin' && role === 'player' && !isSuperAdminOrUnlocker) {
+      return res.status(403).json({ error: 'Seul Kaëlig et Lucas peuvent rétrograder un administrateur en joueur.' });
     }
-    // Promouvoir quelqu'un au rôle admin reste réservé au super-admin.
-    if (role === 'admin' && !req.user.isSuperAdmin) {
-      return res.status(403).json({ error: 'Seul le super-administrateur peut accorder le rôle administrateur.' });
+
+    // Modification des informations d'un compte administrateur (autre que soi-même) : réservée aux super-admins.
+    if (user.role === 'admin' && !isSuperAdminOrUnlocker && !isSelf) {
+      return res.status(403).json({ error: 'Action non autorisée sur ce compte administrateur.' });
     }
 
     if (password) {

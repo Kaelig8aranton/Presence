@@ -651,9 +651,9 @@ export async function initDb() {
     console.error("Migration users table password_compliant column failed:", e);
   }
 
-  // Guarantee that Kaëlig always has super-admin rights when existing in db
+  // Guarantee that Kaëlig and Lucas always have super-admin rights when existing in db
   try {
-    await database.run("UPDATE users SET is_super_admin = 1 WHERE username = 'kaëlig' OR username = 'kaelig'");
+    await database.run("UPDATE users SET is_super_admin = 1 WHERE LOWER(username) IN ('kaëlig', 'kaelig', 'lucas') OR player_id IN ('003', '022')");
   } catch (e) {}
 
   // Migration: Add departure_time to event_attendees if not present

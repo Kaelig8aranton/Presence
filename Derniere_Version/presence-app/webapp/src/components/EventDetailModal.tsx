@@ -2476,23 +2476,42 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                       <option value="normal">Normal</option>
                       <option value="exclude">✕ Exclure</option>
                     </select>
-                  </div>
-                </div>
-              </div>
-
               {isLocked ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', background: 'rgba(99, 102, 241, 0.05)', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
                   <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
                     🔒 La composition des équipes est verrouillée{user?.role !== 'admin' ? ' par un administrateur.' : '.'}
                   </span>
                   {user?.role === 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => { setIsLocked(false); saveEventChanges({ teams_locked: 0 }); }}
-                      style={{ padding: '6px 12px', borderRadius: '6px', background: 'var(--hover-bg)', border: '1px solid var(--surface-border)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.85rem' }}
-                    >
-                      🔓 Déverrouiller
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      {trainingTeams.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm("Voulez-vous supprimer les équipes d'entraînement générées ?")) {
+                              clearTrainingTeams();
+                            }
+                          }}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            border: '1px solid rgba(239, 68, 68, 0.4)',
+                            background: 'rgba(239, 68, 68, 0.15)',
+                            color: '#f87171',
+                            cursor: 'pointer',
+                            fontSize: '0.85rem'
+                          }}
+                        >
+                          🗑️ Supprimer les équipes
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => { setIsLocked(false); saveEventChanges({ teams_locked: 0 }); }}
+                        style={{ padding: '6px 12px', borderRadius: '6px', background: 'var(--hover-bg)', border: '1px solid var(--surface-border)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.85rem' }}
+                      >
+                        🔓 Déverrouiller
+                      </button>
+                    </div>
                   )}
                 </div>
               ) : (
@@ -3244,17 +3263,20 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
             {showSearchBuffer && (
               <div style={{
                 position: 'fixed',
-                top: '5%',
-                left: '5%',
-                right: '5%',
-                bottom: '5%',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: '100dvh',
+                maxHeight: '100dvh',
                 background: 'var(--modal-bg)',
-                borderRadius: '16px',
-                padding: '20px',
-                zIndex: 300,
+                borderRadius: 0,
+                padding: '16px',
+                paddingTop: 'calc(12px + env(safe-area-inset-top, 12px))',
+                zIndex: 9999,
                 display: 'flex',
                 flexDirection: 'column',
-                border: '1px solid var(--surface-border)',
+                border: 'none',
                 boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.4)'
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>

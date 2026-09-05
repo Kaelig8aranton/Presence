@@ -876,6 +876,33 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
     }
   };
 
+  const handleToggleUserRole = async (userId: string, username: string, currentRole: 'admin' | 'player') => {
+    const nextRole = currentRole === 'admin' ? 'player' : 'admin';
+    const actionLabel = nextRole === 'admin' ? `promouvoir ${username} au rôle d'Administrateur` : `rétrograder ${username} au rôle de Joueur`;
+    
+    if (!window.confirm(`Voulez-vous ${actionLabel} ?`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_URL}/auth/users/${userId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ role: nextRole })
+      });
+      if (!res.ok) {
+        const resData = await res.json().catch(() => ({}));
+        throw new Error(resData.error || "Erreur lors du changement de rôle");
+      }
+      alert(`Rôle de ${username} mis à jour avec succès (${nextRole === 'admin' ? 'Administrateur' : 'Joueur'}).`);
+      fetchUsers();
+    } catch (err: any) {
+      alert("Erreur : " + err.message);
+    }
+  };
+
   const handleUnlockUser = async (userId: string, username: string) => {
     if (!window.confirm(`Débloquer le compte de ${username} ? Cela réinitialisera son compteur d'erreurs de connexion et lui permettra de se reconnecter.`)) {
       return;
@@ -1786,6 +1813,15 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       visible: true
     },
     {
+      id: 'useful_links',
+      title: 'Liens utiles & Organisation',
+      subtitle: 'Google Sheet Orga mercredi soir, Calendrier CRHS IDF et Stages France',
+      icon: ExternalLink,
+      color: '#10b981',
+      bgColor: 'rgba(16, 185, 129, 0.15)',
+      visible: true
+    },
+    {
       id: 'user_guide',
       title: 'Tutoriel & Découverte des fonctionnalités',
       subtitle: 'Navigation swipe, hors-club, présences, notifications et raccourci mobile',
@@ -2247,6 +2283,114 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   </div>
                 </>
               )}
+            </div>
+          )}
+
+          {/* 1.2 SECTION LIENS UTILES & ORGANISATION */}
+          {activeSection === 'useful_links' && (
+            <div className="event-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', borderBottom: '1px solid var(--surface-border)', paddingBottom: '12px' }}>
+                <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', display: 'flex' }}>
+                  <ExternalLink size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.2rem', margin: 0, color: 'var(--text-primary)' }}>
+                    Liens utiles & Organisation
+                  </h3>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    Accès rapide aux documents Google Sheets d'organisation et calendriers
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <a
+                  href="https://docs.google.com/spreadsheets/d/1J0ED1NqyYIZqrP321tkUhQh57tn280uzz8GwT2LBA2k/edit?usp=sharing"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '14px 16px',
+                    borderRadius: '12px',
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.3)',
+                    color: 'var(--text-primary)',
+                    textDecoration: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(16, 185, 129, 0.16)'}
+                  onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(16, 185, 129, 0.08)'}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{ fontSize: '1.4rem' }}>📊</span>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#34d399' }}>Google Sheet Orga Mercredi Soir</div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Tableau d'organisation des séances du mercredi</div>
+                    </div>
+                  </div>
+                  <ExternalLink size={18} style={{ color: '#34d399', flexShrink: 0 }} />
+                </a>
+
+                <a
+                  href="https://docs.google.com/spreadsheets/d/1MwJ9Axhv0UUBJkvq2cy-GN_QTYat32KMEbs19pTIzk0"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '14px 16px',
+                    borderRadius: '12px',
+                    background: 'rgba(59, 130, 246, 0.08)',
+                    border: '1px solid rgba(59, 130, 246, 0.3)',
+                    color: 'var(--text-primary)',
+                    textDecoration: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.16)'}
+                  onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.08)'}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{ fontSize: '1.4rem' }}>👉</span>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#60a5fa' }}>Calendrier CRHS IDF</div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Planning des compétitions et événements régionaux Île-de-France</div>
+                    </div>
+                  </div>
+                  <ExternalLink size={18} style={{ color: '#60a5fa', flexShrink: 0 }} />
+                </a>
+
+                <a
+                  href="https://docs.google.com/spreadsheets/d/1En7F220_XoXzYyXpWXHvl3M9lPOZ7uNX_SyyYyv_YyM"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '14px 16px',
+                    borderRadius: '12px',
+                    background: 'rgba(245, 158, 11, 0.08)',
+                    border: '1px solid rgba(245, 158, 11, 0.3)',
+                    color: 'var(--text-primary)',
+                    textDecoration: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(245, 158, 11, 0.16)'}
+                  onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(245, 158, 11, 0.08)'}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{ fontSize: '1.4rem' }}>👉</span>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#fbbf24' }}>Calendrier des Stages France</div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Planning et inscriptions aux stages nationaux</div>
+                    </div>
+                  </div>
+                  <ExternalLink size={18} style={{ color: '#fbbf24', flexShrink: 0 }} />
+                </a>
+              </div>
             </div>
           )}
 
@@ -3221,7 +3365,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                           style={{ marginBottom: 0 }}
                         >
                           <option value="player">Joueur</option>
-                          {user?.isSuperAdmin && <option value="admin">Administrateur</option>}
+                          <option value="admin">Administrateur</option>
                         </select>
                       </div>
                       <div>
@@ -3300,11 +3444,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                             </div>
                           </div>
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
-                            {(u.role === 'admin' && !user?.isSuperAdmin && user?.id !== u.id) ? (
-                              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '4px 8px' }}>
-                                Non modifiable
-                              </span>
-                            ) : editingUserId === u.id ? (
+                             {editingUserId === u.id ? (
                               <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                 <input 
                                   type="password" 
@@ -3345,6 +3485,33 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                                   >
                                     🔓 Débloquer
                                   </button>
+                                )}
+                                {u.role === 'player' ? (
+                                  <button
+                                    onClick={() => handleToggleUserRole(u.id, u.username, 'player')}
+                                    title="Promouvoir cet utilisateur au rôle Administrateur"
+                                    style={{ fontSize: '0.8rem', padding: '4px 8px', background: 'rgba(167, 139, 250, 0.15)', color: '#a78bfa', border: '1px solid rgba(167, 139, 250, 0.3)', cursor: 'pointer' }}
+                                  >
+                                    ⭐ Rendre Admin
+                                  </button>
+                                ) : (
+                                  (user?.isSuperAdmin || ['kaelig', 'kaëlig', 'lucas'].includes((user?.username || '').toLowerCase()) || ['003', '022'].includes(user?.playerId || '')) ? (
+                                    <button
+                                      onClick={() => handleToggleUserRole(u.id, u.username, 'admin')}
+                                      title="Rétrograder cet administrateur au rôle de Joueur (Réservé à Kaëlig et Lucas)"
+                                      style={{ fontSize: '0.8rem', padding: '4px 8px', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', border: '1px solid rgba(59, 130, 246, 0.3)', cursor: 'pointer' }}
+                                    >
+                                      👤 Passer Joueur
+                                    </button>
+                                  ) : (
+                                    <button
+                                      disabled
+                                      title="Seul Kaëlig et Lucas peuvent rétrograder un administrateur en joueur."
+                                      style={{ fontSize: '0.8rem', padding: '4px 8px', background: 'rgba(255, 255, 255, 0.05)', color: 'var(--text-secondary)', border: '1px solid var(--surface-border)', opacity: 0.5, cursor: 'not-allowed' }}
+                                    >
+                                      🔒 Pass. Joueur
+                                    </button>
+                                  )
                                 )}
                                 <button 
                                   onClick={() => handleSendLoginTokenForUser(u)}

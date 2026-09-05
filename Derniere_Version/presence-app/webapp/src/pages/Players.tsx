@@ -297,7 +297,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const currentSeason = getSeasonFromDate(todayStr);
     return data.events.reduce((count, ev) => {
-      if (getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
+      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
         return count + 1;
       }
       return count;

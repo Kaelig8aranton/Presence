@@ -1,7 +1,7 @@
 // Helper pour obtenir la saison à partir d'une date (format YYYY-MM-DD)
 export function getSeasonFromDate(dateStr: string): string {
   if (!dateStr) return '';
-  const d = new Date(dateStr);
+  const d = parseLocalDate(dateStr);
   if (isNaN(d.getTime())) return '';
   const year = d.getFullYear();
   const month = d.getMonth() + 1; // 1-12
