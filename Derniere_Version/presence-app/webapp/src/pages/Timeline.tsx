@@ -630,28 +630,6 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{activeTab === 'club' ? 'Timeline Club' : 'Timeline Hors Club'}</h2>
             <OnlineBadge />
-            <a
-              href="https://docs.google.com/spreadsheets/d/1J0ED1NqyYIZqrP321tkUhQh57tn280uzz8GwT2LBA2k/edit?usp=sharing"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Ouvrir le Google Sheet d'organisation du mercredi soir"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 10px',
-                borderRadius: '16px',
-                background: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                color: '#34d399',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                textDecoration: 'none',
-                transition: 'all 0.2s'
-              }}
-            >
-              📊 Orga Mercredi
-            </a>
           </div>
         <button
           onClick={(e) => {

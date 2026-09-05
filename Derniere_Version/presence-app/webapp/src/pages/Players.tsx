@@ -3,7 +3,7 @@ import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, Calendar } from 'lucide-react';
-import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
+import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, parseLocalDateTime, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
 import { PositionBufferManager } from '../components/PositionBufferManager';
 import type { PlayerData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -292,12 +292,19 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
   };
 
 
+  const isPastEvent = (ev: { date: string; dateEnd?: string; startTime?: string; endTime?: string }): boolean => {
+    if (!ev || !ev.date) return false;
+    const dStr = ev.dateEnd || ev.date;
+    const tStr = ev.endTime || ev.startTime || '23:59';
+    return parseLocalDateTime(dStr, tStr).getTime() < Date.now();
+  };
+
   const getPlayerAttendance = (playerId: string) => {
     const today = new Date();
     const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const currentSeason = getSeasonFromDate(todayStr);
     return data.events.reduce((count, ev) => {
-      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
         return count + 1;
       }
       return count;
@@ -310,7 +317,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     const currentSeason = getSeasonFromDate(todayStr);
     
     return data.events.reduce((totalMins, ev) => {
-      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
         const eventMins = getDurationMinutes(ev.startTime, ev.endTime);
         const departureTime = ev.departAnticipe?.[playerId];
         const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
@@ -471,7 +478,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     }
 
     data.events.forEach(ev => {
-      if (!ev.date || ev.date > todayStr) return;
+      if (!ev.date || !isPastEvent(ev)) return;
 
       const visibility = ev.visibilityType || 'club';
       const isClubEvent = (ev.scope === 'club' || !ev.scope) && (visibility === 'club');
@@ -1001,9 +1008,6 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
 
           {/* Événements récents auxquels le joueur a participé */}
           {(() => {
-            const today = new Date();
-            const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-            
             const isActuallyEarlyDeparture = (departTime: string | undefined, endTime: string): boolean => {
               if (!departTime) return false;
               const [dH, dM] = departTime.split(':').map(Number);
@@ -1014,7 +1018,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
 
             const recentPassedEvents = data.events
               .filter(ev => {
-                if (!ev.date || ev.date > todayStr) return false;
+                if (!ev.date || !isPastEvent(ev)) return false;
                 const isPresent = ev.joueursPresents?.includes(activePlayer.id);
                 if (!isPresent) return false;
 
@@ -1040,7 +1044,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
             return (
               <div style={{ marginTop: '24px', marginBottom: '24px' }}>
                 <strong style={{ display: 'block', marginBottom: '12px' }}>
-                  Séances et événements récents
+                  5 dernières séances et événements passés
                 </strong>
                 {recentPassedEvents.length === 0 ? (
                   <p className="text-secondary" style={{ fontSize: '0.9rem' }}>Aucune séance récente trouvée avec ce filtre.</p>
