@@ -2476,6 +2476,10 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                       <option value="normal">Normal</option>
                       <option value="exclude">✕ Exclure</option>
                     </select>
+                  </div>
+                </div>
+              </div>
+
               {isLocked ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', background: 'rgba(99, 102, 241, 0.05)', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
                   <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
