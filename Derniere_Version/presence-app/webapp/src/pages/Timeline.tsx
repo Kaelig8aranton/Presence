@@ -178,9 +178,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   const canCreateEvent = (() => {
     if (!user) return false;
     if (user.role === 'admin') return true;
-    if (activeTab === 'club') return false;
-    if (!selectedTeamIdForTimeline) return false;
-    return myTeams.some(t => t.id_equipe === selectedTeamIdForTimeline);
+    return activeTab === 'team';
   })();
 
   const [viewMode, setViewMode] = useState<'detailed' | 'compact' | 'comments'>(() => {
@@ -421,7 +419,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     setVisibilityUserIds([]);
     setFormTeamIds(selectedTeamIdForTimeline && selectedTeamIdForTimeline !== 'all' ? [selectedTeamIdForTimeline] : [myTeams[0]?.id_equipe || data.teams[0]?.id_equipe || '']);
     setAllowTeamGeneration(true);
-    setFormScope(activeTab);
+    setFormScope(user?.role === 'admin' ? activeTab : 'team');
     setShowFormModal(true);
   };
 
@@ -905,7 +903,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                 <div style={{ marginBottom: '12px' }}>
                   <label style={{ display: 'block', marginBottom: '6px', color: '#ccc', fontWeight: 'bold' }}>Équipes concernées :</label>
                   <div style={{ maxHeight: '150px', overflowY: 'auto', background: '#0a0a0a', border: '1px solid #333', borderRadius: '8px', padding: '8px', marginBottom: '12px' }}>
-                    {(user?.role === 'admin' ? data.teams : myTeams).map(t => (
+                    {(user?.role === 'admin' || myTeams.length === 0 ? data.teams : myTeams).map(t => (
                       <label key={t.id_equipe} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 4px', cursor: 'pointer', borderBottom: '1px solid #222' }}>
                         <input 
                           type="checkbox" 
@@ -1192,7 +1190,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               )}
 
               <div className="buttons-row">
-                {editingEventId && user?.role === 'admin' && (
+                {editingEventId && (user?.role === 'admin' || (user?.playerId && data.events.find(ev => ev.id === editingEventId)?.creatorId === user.playerId)) && (
                   <button 
                     type="button" 
                     onClick={handleDeleteFromForm} 

@@ -39,6 +39,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
     if (!user) return false;
     if (isPast) return true;
     if (user.role === 'admin') return true;
+    if (user.playerId && event.creatorId && event.creatorId === user.playerId) return true;
     if (event.scope !== 'team' || !event.team_id) return true;
     const userPlayer = data.players.find(p => p.id === user.playerId);
     if (!userPlayer) return false;

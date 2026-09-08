@@ -3322,6 +3322,9 @@ app.post('/api/teams/:id/restore', authenticateToken, async (req, res) => {
 // 5. Event CRUD Endpoints
 app.post('/api/events', authenticateToken, async (req, res) => {
   const e = req.body;
+  if (req.user.role !== 'admin' && (e.scope === 'club' || !e.scope)) {
+    return res.status(403).json({ error: "Seuls les administrateurs peuvent créer des événements Club." });
+  }
   const db = await getDb();
   try {
     await db.run(`
@@ -3358,7 +3361,7 @@ app.post('/api/events', authenticateToken, async (req, res) => {
       e.team_id || null,
       e.is_canceled || 0,
       e.trainingTeams ? JSON.stringify(e.trainingTeams) : null,
-      e.creatorId || null,
+      e.creatorId || req.user.playerId || null,
       e.visibilityType || 'club',
       e.visibilityUserIds && e.visibilityUserIds.length > 0 ? e.visibilityUserIds.join(',') : null,
       e.seriesId || null,
@@ -3488,7 +3491,15 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
   const e = req.body;
   const db = await getDb();
   try {
-    const oldEvent = await db.get('SELECT * FROM events WHERE id = ?', [id]);
+  const oldEvent = await db.get('SELECT * FROM events WHERE id = ?', [id]);
+    if (req.user.role !== 'admin') {
+      if (oldEvent && oldEvent.scope === 'club') {
+        return res.status(403).json({ error: "Seuls les administrateurs peuvent modifier les événements Club." });
+      }
+      if (e.scope === 'club') {
+        return res.status(403).json({ error: "Seuls les administrateurs peuvent passer un événement en mode Club." });
+      }
+    }
     const oldAttendees = await db.all('SELECT player_id, minutes_retard, departure_time, attendance FROM event_attendees WHERE event_id = ?', [id]);
     // Map oldAttendees to the same structure as the frontend request body so the audit diff renders correctly
     let joueursPresents = [];
@@ -3700,14 +3711,18 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
 });
 
 app.delete('/api/events/:id', authenticateToken, async (req, res) => {
-  // Only admins can delete events
-  if (!req.user || req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Seuls les administrateurs peuvent supprimer un événement.' });
-  }
   const { id } = req.params;
   const db = await getDb();
   try {
     const oldEvent = await db.get('SELECT * FROM events WHERE id = ?', [id]);
+    if (!oldEvent) {
+      return res.status(404).json({ error: 'Événement non trouvé.' });
+    }
+    const isOwner = req.user.playerId && oldEvent.creator_id === req.user.playerId;
+    const isTeamEvent = oldEvent.scope === 'team';
+    if (req.user.role !== 'admin' && !(isTeamEvent && isOwner)) {
+      return res.status(403).json({ error: 'Seuls les administrateurs ou le créateur de cet événement peuvent le supprimer.' });
+    }
     await db.run("UPDATE events SET is_deleted = 1, deleted_at = datetime('now') WHERE id = ?", [id]);
     await logAction(db, req.user.id, req.user.username, 'DELETE', 'event', id, oldEvent, null);
     res.json({ success: true });
