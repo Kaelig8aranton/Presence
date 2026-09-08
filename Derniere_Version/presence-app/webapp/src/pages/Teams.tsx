@@ -876,6 +876,11 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                   </div>
                   
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    {teamSortOrder === 'attendance' && (
+                      <span style={{ fontSize: '0.85rem', color: 'var(--primary-color)' }}>
+                        📅 {getTeamSeasonAttendance(team)} séance{getTeamSeasonAttendance(team) > 1 ? 's' : ''}
+                      </span>
+                    )}
                     {teamSortOrder === 'sportTime' && (
                       <span style={{ fontSize: '0.85rem', color: 'var(--primary-color)' }}>
                         ⏳ {formatMinutes(getTeamSeasonSportTime(team))}
