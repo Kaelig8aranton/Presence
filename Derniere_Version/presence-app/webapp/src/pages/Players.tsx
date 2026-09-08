@@ -318,13 +318,21 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     
     return data.events.reduce((totalMins, ev) => {
       if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
-        const eventMins = getDurationMinutes(ev.startTime, ev.endTime);
+        const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+        const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
+        let baseSportMins = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMinsEvent;
+        if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
+          const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
+          baseSportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
+        }
         const departureTime = ev.departAnticipe?.[playerId];
         const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
         const lateMins = ev.retard?.[playerId] || 0;
-        
-        let actualMins = eventMins - missedMins - lateMins;
-        if (actualMins < 0) actualMins = 0;
+        const totalAbsenceMins = missedMins + lateMins;
+        const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
+        const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
+        const isNotPlaying = ev.joueursNonJoueurs?.includes(playerId);
+        const actualMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsenceAfterNonEffort);
         return totalMins + actualMins;
       }
       return totalMins;

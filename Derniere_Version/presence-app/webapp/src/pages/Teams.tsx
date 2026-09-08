@@ -226,15 +226,18 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
       if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
         playerIds.forEach(pid => {
           if (ev.joueursPresents?.includes(pid)) {
-            const eventMins = getDurationMinutes(ev.startTime, ev.endTime);
+            const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+            const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
+            let sportMins = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMinsEvent;
+            if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
+              const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
+              sportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
+            }
             const departureTime = ev.departAnticipe?.[pid];
             const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
-            if (ev.type === 'Tournois' || ev.type === 'championnat') {
-              const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
-              const sportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
+            const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
+            if (!isNotPlaying) {
               totalMins += Math.max(0, sportMins - missedMins);
-            } else {
-              totalMins += Math.max(0, eventMins - missedMins);
             }
           }
         });
@@ -428,9 +431,9 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           const totalMins = getDurationMinutes(ev.startTime, ev.endTime);
           const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
           
-          let sportMins = totalMins;
+          let sportMins = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMins;
 
-          if (isMatchBased) {
+          if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
             // Sommer les durées de matchs réels
             const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
             sportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
