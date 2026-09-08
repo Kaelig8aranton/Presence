@@ -951,8 +951,14 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     onChange={(e) => {
                       const nextScope = e.target.value as 'club' | 'team';
                       setFormScope(nextScope);
-                      if (nextScope === 'team' && formTeamIds.length === 0) {
-                        setFormTeamIds([myTeams[0]?.id_equipe || data.teams[0]?.id_equipe || '']);
+                      if (nextScope === 'team') {
+                        setVisibilityType('team');
+                        if (formTeamIds.length === 0) {
+                          setFormTeamIds([myTeams[0]?.id_equipe || data.teams[0]?.id_equipe || '']);
+                        }
+                      } else {
+                        setVisibilityType('club');
+                        setFormTeamIds([]);
                       }
                     }}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: 'var(--input-bg)', border: '1px solid var(--surface-border)', color: 'var(--text-primary)', fontSize: '0.95rem' }}
@@ -1168,7 +1174,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                 />
               </div>
 
-              {activeTab === 'club' && user?.role === 'admin' && (
+              {formScope === 'club' && user?.role === 'admin' && (
                 <div style={{ marginBottom: '12px' }}>
                   <label>Équipes conviées (optionnel) :</label>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', background: 'var(--list-bg)', borderRadius: '8px', border: '1px solid var(--surface-border)', maxHeight: '120px', overflowY: 'auto', marginBottom: '12px' }}>
