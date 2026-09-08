@@ -364,11 +364,32 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
   };
   // ---------------------------------------------------------------------------
 
+  const checkAndAddPendingGuest = (): boolean => {
+    const nameInput = document.getElementById('new-guest-name') as HTMLInputElement | null;
+    const levelSelect = document.getElementById('new-guest-level') as HTMLSelectElement | null;
+    const noteInput = document.getElementById('new-guest-note') as HTMLInputElement | null;
+    if (nameInput && levelSelect && nameInput.value.trim()) {
+      const guestName = nameInput.value.trim();
+      const guestLevel = levelSelect.value;
+      const guestNote = parseNote(noteInput?.value ?? '');
+      handleAddGuest(guestName, guestLevel, guestNote, newGuestPositions);
+      nameInput.value = '';
+      if (noteInput) noteInput.value = '';
+      return true;
+    }
+    return false;
+  };
+
   const saveEventChanges = (
     updatedFields: Omit<Partial<EventData>, 'trainingTeams'>,
     newTeams?: string[][],
     newPositions?: Record<string, string>
   ) => {
+    // If saving event and there is a pending guest typed in input fields, add it first
+    if (updatedFields.guestPlayers === undefined) {
+      checkAndAddPendingGuest();
+    }
+
     // Synchronize refs with explicitly updated fields so that concurrent updates don't miss them
     if (updatedFields.equipesPresents !== undefined) stateRefs.current.equipesPresents = updatedFields.equipesPresents;
     if (updatedFields.joueursPresents !== undefined) stateRefs.current.joueursPresents = updatedFields.joueursPresents;
@@ -415,7 +436,8 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
       note,
       postes_souhaites: postes_souhaites && postes_souhaites.length > 0 ? [...postes_souhaites] : ['A', 'P', 'Avc', 'Ar']
     };
-    const nextGuests = [...guestPlayers, newGuest];
+    const nextGuests = [...stateRefs.current.guestPlayers, newGuest];
+    stateRefs.current.guestPlayers = nextGuests;
     setGuestPlayers(nextGuests);
     saveEventChanges({ guestPlayers: nextGuests });
     setNewGuestPositions(['A', 'P', 'Avc', 'Ar']);
@@ -2312,10 +2334,22 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                               type="text" 
                               id="new-guest-name"
                               placeholder="Nom de l'invité"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  checkAndAddPendingGuest();
+                                }
+                              }}
                               style={{ flex: 1, minWidth: '130px', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', marginBottom: 0 }}
                             />
                             <select 
                               id="new-guest-level"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  checkAndAddPendingGuest();
+                                }
+                              }}
                               style={{ width: '120px', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', marginBottom: 0 }}
                             >
                               <option value="1M">Niveau 1M</option>
@@ -2335,19 +2369,18 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                               step="0.5"
                               placeholder={showNoteLabel ? "Note" : "Niveau"}
                               title="Optionnel. Laissé vide, l'invité prend la moyenne des notes de l'équipe du niveau choisi. Cette note ne vaut que pour cette séance."
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  checkAndAddPendingGuest();
+                                }
+                              }}
                               style={{ width: '78px', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', marginBottom: 0 }}
                             />
                             <button 
                               type="button" 
                               onClick={() => {
-                                const nameInput = document.getElementById('new-guest-name') as HTMLInputElement;
-                                const levelSelect = document.getElementById('new-guest-level') as HTMLSelectElement;
-                                const noteInput = document.getElementById('new-guest-note') as HTMLInputElement | null;
-                                if (nameInput && levelSelect && nameInput.value) {
-                                  handleAddGuest(nameInput.value, levelSelect.value, parseNote(noteInput?.value ?? ''), newGuestPositions);
-                                  nameInput.value = '';
-                                  if (noteInput) noteInput.value = '';
-                                }
+                                checkAndAddPendingGuest();
                               }}
                               style={{ padding: '8px 16px', background: 'var(--primary-color)', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.9rem', whiteSpace: 'nowrap' }}
                             >
