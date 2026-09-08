@@ -17,6 +17,41 @@ interface EventDetailModalProps {
   onEdit: () => void;
 }
 
+const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 0.75): Promise<string> => {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const src = e.target?.result as string;
+      if (!src) { resolve(''); return; }
+      const img = new Image();
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+        if (width > maxWidth || height > maxHeight) {
+          if (width / height > maxWidth / maxHeight) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          } else {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(src); return; }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+};
+
 export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClose, onEdit }) => {
   const { data, updateEvent, deleteEvent, updateRsvp } = useData();
   const { user, token } = useAuth();
@@ -87,7 +122,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
     guestPlayers: event.guestPlayers || [],
     retards: event.retard || {},
     departAnticipes: event.departAnticipe || {},
-    playerTeamSnapshot: event.playerTeamSnapshot || {} as Record<string, string>
+    playerTeamSnapshot: event.playerTeamSnapshot || {} as Record<string, string>,
+    commentaireText: parsedComment.text,
+    commentImages: parsedComment.images
   });
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -118,9 +155,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
     setTrainingTeams(updatedTeams);
     setTrainingPositions(updatedPositions);
 
-    // Synchroniser aussi le verrou des équipes
-    setIsLocked(event.teams_locked === 1);
-    
+    // Synchroniser le commentaire et ses images
+    const parsed = parseComment(event.commentaire);
+    setCommentaireText(parsed.text);
+    setCommentImages(parsed.images);
+
     stateRefs.current = {
       equipesPresents: event.equipesPresents || [],
       joueursPresents: event.joueursPresents || [],
@@ -129,7 +168,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
       guestPlayers: event.guestPlayers || [],
       retards: event.retard || {},
       departAnticipes: event.departAnticipe || {},
-      playerTeamSnapshot: event.playerTeamSnapshot || {}
+      playerTeamSnapshot: event.playerTeamSnapshot || {},
+      commentaireText: parsed.text,
+      commentImages: parsed.images
     };
   }, [
     event.equipesPresents,
@@ -142,6 +183,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
     event.trainingTeams,
     event.teams_locked,
     event.playerTeamSnapshot,
+    event.commentaire
   ]);
 
   const [expandedTeamIds, setExpandedTeamIds] = useState<string[]>([]);
@@ -381,6 +423,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
     if (updatedFields.retard !== undefined) stateRefs.current.retards = updatedFields.retard;
     if (updatedFields.departAnticipe !== undefined) stateRefs.current.departAnticipes = updatedFields.departAnticipe;
     if (updatedFields.playerTeamSnapshot !== undefined) stateRefs.current.playerTeamSnapshot = updatedFields.playerTeamSnapshot;
+    if (updatedFields.commentaire !== undefined) {
+      const parsed = parseComment(updatedFields.commentaire);
+      stateRefs.current.commentaireText = parsed.text;
+      stateRefs.current.commentImages = parsed.images;
+    }
 
     // Utiliser les équipes/positions passées explicitement (état pas encore mis à jour par React)
     // ou celles du state courant en fallback.
@@ -394,7 +441,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
       joueursAbsents: stateRefs.current.joueursAbsents,
       joueursNonJoueurs: stateRefs.current.joueursNonJoueurs,
       guestPlayers: stateRefs.current.guestPlayers,
-      commentaire: serializeComment(commentaireText, commentImages),
+      commentaire: updatedFields.commentaire !== undefined
+        ? updatedFields.commentaire
+        : serializeComment(stateRefs.current.commentaireText, stateRefs.current.commentImages),
       retard: stateRefs.current.retards,
       departAnticipe: stateRefs.current.departAnticipes,
       is_canceled: isCanceledState,
@@ -3065,11 +3114,15 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
               id="presence-commentaire" 
               rows={3} 
               value={commentaireText} 
-              onChange={(e) => setCommentaireText(e.target.value)}
+              onChange={(e) => {
+                const newText = e.target.value;
+                setCommentaireText(newText);
+                stateRefs.current.commentaireText = newText;
+              }}
               onBlur={() => {
                 if (hasEditPermission) {
                   saveEventChanges({
-                    commentaire: serializeComment(commentaireText.trim(), commentImages)
+                    commentaire: serializeComment(stateRefs.current.commentaireText.trim(), stateRefs.current.commentImages)
                   });
                 }
               }}
@@ -3110,10 +3163,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                       <button
                         type="button"
                         onClick={() => {
-                          const nextImages = commentImages.filter((_, i) => i !== idx);
+                          const nextImages = stateRefs.current.commentImages.filter((_, i) => i !== idx);
                           setCommentImages(nextImages);
+                          stateRefs.current.commentImages = nextImages;
                           saveEventChanges({
-                            commentaire: serializeComment(commentaireText, nextImages)
+                            commentaire: serializeComment(stateRefs.current.commentaireText, nextImages)
                           });
                         }}
                         style={{
@@ -3200,20 +3254,22 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                   accept="image/*"
                   id="comment-image-upload"
                   style={{ display: 'none' }}
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (file) {
-                      const reader = new FileReader();
-                      reader.onloadend = () => {
-                        if (typeof reader.result === 'string') {
-                          const nextImages = [...commentImages, reader.result];
+                      try {
+                        const compressedDataUrl = await compressImage(file);
+                        if (compressedDataUrl) {
+                          const nextImages = [...stateRefs.current.commentImages, compressedDataUrl];
                           setCommentImages(nextImages);
+                          stateRefs.current.commentImages = nextImages;
                           saveEventChanges({
-                            commentaire: serializeComment(commentaireText, nextImages)
+                            commentaire: serializeComment(stateRefs.current.commentaireText, nextImages)
                           });
                         }
-                      };
-                      reader.readAsDataURL(file);
+                      } catch (err) {
+                        console.error("Error processing image", err);
+                      }
                     }
                     e.target.value = '';
                   }}
