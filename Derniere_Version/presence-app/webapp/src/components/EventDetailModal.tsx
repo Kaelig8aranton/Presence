@@ -749,7 +749,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
   
   const sportDuration = isMatchBased
     ? eventMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0)
-    : totalDuration;
+    : (event.effortDuration !== undefined && event.effortDuration !== null ? event.effortDuration : totalDuration);
 
   const personalDuration = isMatchBased ? Math.max(0, totalDuration - sportDuration) : 0;
 
