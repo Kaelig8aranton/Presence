@@ -9,6 +9,7 @@ import { VideosView } from './pages/VideosView';
 import { BottomNav } from './components/BottomNav';
 import { MustChangePasswordModal } from './components/MustChangePasswordModal';
 import { InteractiveTour } from './components/InteractiveTour';
+import { AbsentSeriesTipBubble } from './components/AbsentSeriesTipBubble';
 import { useAuth } from './context/AuthContext';
 
 const SwipeLayout: React.FC = () => {
@@ -430,6 +431,7 @@ function App() {
       </div>
       <MustChangePasswordModal />
       <InteractiveTour />
+      <AbsentSeriesTipBubble />
     </>
   );
 }
