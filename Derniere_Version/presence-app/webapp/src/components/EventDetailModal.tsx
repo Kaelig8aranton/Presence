@@ -53,7 +53,7 @@ const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 
 };
 
 export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClose, onEdit }) => {
-  const { data, updateEvent, deleteEvent, updateRsvp } = useData();
+  const { data, updateEvent, deleteEvent, updateRsvp, updateRsvpBatch } = useData();
   const { user, token } = useAuth();
   const API_URL = '/api';
 
@@ -128,6 +128,289 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
   });
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const selectSearchInput = () => {
+    const doSelect = () => {
+      if (searchInputRef.current) {
+        searchInputRef.current.focus({ preventScroll: true });
+        try {
+          searchInputRef.current.setSelectionRange(0, searchInputRef.current.value.length);
+          searchInputRef.current.select();
+        } catch {
+          searchInputRef.current.select();
+        }
+      }
+    };
+    doSelect();
+    setTimeout(doSelect, 50);
+    setTimeout(doSelect, 150);
+  };
+
+  const [showAbsentSeriesModal, setShowAbsentSeriesModal] = useState(false);
+  const absentTimerRef = useRef<any>(null);
+  const isLongPressRef = useRef(false);
+
+  // Future events matching the same title/type
+  const matchingFutureEvents = data.events.filter(ev => {
+    if (ev.is_canceled === 1) return false;
+    if (ev.date < event.date) return false;
+    return (ev.type || '').trim().toLowerCase() === (event.type || '').trim().toLowerCase();
+  });
+
+  const nextFutureEvents = matchingFutureEvents.filter(ev => ev.id !== event.id);
+
+  const handleAbsentTouchStart = () => {
+    isLongPressRef.current = false;
+    if (absentTimerRef.current) clearTimeout(absentTimerRef.current);
+    absentTimerRef.current = setTimeout(() => {
+      isLongPressRef.current = true;
+      if (window.navigator?.vibrate) {
+        try { window.navigator.vibrate(50); } catch {}
+      }
+      setShowAbsentSeriesModal(true);
+    }, 500);
+  };
+
+  const handleAbsentTouchEnd = () => {
+    if (absentTimerRef.current) {
+      clearTimeout(absentTimerRef.current);
+      absentTimerRef.current = null;
+    }
+    if (!isLongPressRef.current) {
+      handleOwnRsvpChange('absent');
+    }
+  };
+
+  const handleAbsentCancel = () => {
+    if (absentTimerRef.current) {
+      clearTimeout(absentTimerRef.current);
+      absentTimerRef.current = null;
+    }
+  };
+
+  const handleAbsentSingle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    handleOwnRsvpChange('absent');
+    setShowAbsentSeriesModal(false);
+  };
+
+  const handleAbsentAllSeries = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    handleOwnRsvpChange('absent');
+    const targetIds = matchingFutureEvents.map(e => e.id);
+    updateRsvpBatch(targetIds, currentPlayerId, 'absent');
+    setShowAbsentSeriesModal(false);
+  };
+
+  const handleAbsentResetNextToUnknown = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    handleOwnRsvpChange('absent');
+    if (nextFutureEvents.length > 0) {
+      updateRsvpBatch(nextFutureEvents.map(e => e.id), currentPlayerId, 'unknown');
+    }
+    setShowAbsentSeriesModal(false);
+  };
+
+  const handleResetAllToUnknown = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    handleOwnRsvpChange('unknown');
+    const targetIds = matchingFutureEvents.map(e => e.id);
+    updateRsvpBatch(targetIds, currentPlayerId, 'unknown');
+    setShowAbsentSeriesModal(false);
+  };
+
+  const renderAbsentSeriesModal = () => {
+    if (!showAbsentSeriesModal) return null;
+    return (
+      <div 
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.7)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '16px'
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          setShowAbsentSeriesModal(false);
+        }}
+      >
+        <div 
+          style={{
+            background: 'var(--modal-bg)',
+            border: '1px solid var(--surface-border)',
+            borderRadius: '16px',
+            padding: '24px',
+            maxWidth: '440px',
+            width: '100%',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ fontSize: '1.4rem' }}>❌</span>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-primary)' }}>Gestion des absences</h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                {event.type} • {event.date}
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '4px' }}>
+            {/* Option 1: Absent cette séance uniquement */}
+            <button
+              type="button"
+              onClick={handleAbsentSingle}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '12px 14px',
+                borderRadius: '10px',
+                border: '1px solid var(--surface-border)',
+                background: 'var(--hover-bg)',
+                color: 'var(--text-primary)',
+                cursor: 'pointer',
+                textAlign: 'left'
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 'bold', fontSize: '0.92rem' }}>Cette séance uniquement</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  Absent seulement pour le {event.date}
+                </div>
+              </div>
+              <span style={{ color: '#f87171', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+            </button>
+
+            {/* Option 2: Absent pour toutes les séances futures de la série */}
+            {matchingFutureEvents.length > 1 && (
+              <button
+                type="button"
+                onClick={handleAbsentAllSeries}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  color: '#f87171',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', fontSize: '0.92rem' }}>
+                    Tous les « {event.type} » à venir
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#fca5a5', marginTop: '2px' }}>
+                    Absent sur les {matchingFutureEvents.length} séances à venir
+                  </div>
+                </div>
+                <span style={{ color: '#f87171', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+              </button>
+            )}
+
+            {/* Option 3: Absent cette séance mais Jsp pour les suivantes */}
+            {nextFutureEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAbsentResetNextToUnknown}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(234, 179, 8, 0.4)',
+                  background: 'rgba(234, 179, 8, 0.1)',
+                  color: '#facc15',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                    Absent ici, mais <span style={{ color: '#facc15' }}>« Jsp »</span> pour la suite
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Absent le {event.date} et remet les {nextFutureEvents.length} suivante{nextFutureEvents.length > 1 ? 's' : ''} en « Jsp »
+                  </div>
+                </div>
+                <span style={{ color: '#facc15', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+              </button>
+            )}
+
+            {/* Option 4: Remettre toutes les séances à venir en Jsp */}
+            {matchingFutureEvents.length > 1 && (
+              <button
+                type="button"
+                onClick={handleResetAllToUnknown}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(59, 130, 246, 0.4)',
+                  background: 'rgba(59, 130, 246, 0.1)',
+                  color: '#60a5fa',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', fontSize: '0.92rem' }}>
+                    Remettre toutes les séances à venir en « Jsp »
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#93c5fd', marginTop: '2px' }}>
+                    Réinitialise en « Jsp » les {matchingFutureEvents.length} séances de type « {event.type} »
+                  </div>
+                </div>
+                <span style={{ color: '#60a5fa', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowAbsentSeriesModal(false);
+            }}
+            style={{
+              padding: '10px',
+              borderRadius: '8px',
+              border: '1px solid var(--surface-border)',
+              background: 'transparent',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              fontSize: '0.88rem',
+              marginTop: '4px'
+            }}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   // Synchronise le state local si l'event change (ex: via Server-Sent Events / DATA_UPDATED)
   useEffect(() => {
@@ -1626,7 +1909,18 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleOwnRsvpChange('absent')}
+                  onMouseDown={handleAbsentTouchStart}
+                  onMouseUp={handleAbsentTouchEnd}
+                  onMouseLeave={handleAbsentCancel}
+                  onTouchStart={handleAbsentTouchStart}
+                  onTouchEnd={handleAbsentTouchEnd}
+                  onTouchCancel={handleAbsentCancel}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowAbsentSeriesModal(true);
+                  }}
+                  title="Clic: absent cette séance / Appui long: absent toute la série"
                   style={{
                     flex: '1 1 auto',
                     padding: '10px',
@@ -1636,6 +1930,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                     color: isOwnAbsent ? '#f87171' : 'var(--text-secondary)',
                     fontWeight: 'bold',
                     cursor: 'pointer',
+                    userSelect: 'none',
                     transition: 'all 0.2s'
                   }}
                 >
@@ -1690,6 +1985,12 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                        type="time"
                        value={ownDepart || event.endTime}
                        onChange={(e) => handleOwnDepartChange(e.target.value)}
+                       onClick={(e) => {
+                         try { (e.currentTarget as any).showPicker?.(); } catch {}
+                       }}
+                       onFocus={(e) => {
+                         try { (e.currentTarget as any).showPicker?.(); } catch {}
+                       }}
                       style={{
                         width: '100px',
                         padding: '4px 8px',
@@ -1697,6 +1998,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                         border: '1px solid var(--surface-border)',
                         background: 'var(--list-bg)',
                         color: 'var(--text-primary)',
+                        cursor: 'pointer',
                         margin: 0
                       }}
                     />
@@ -3413,10 +3715,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                           } else {
                             handlePlayerChange(firstPlayer.id, true);
                           }
-                          setTimeout(() => {
-                            searchInputRef.current?.focus();
-                            searchInputRef.current?.select();
-                          }, 0);
+                          selectSearchInput();
                         }
                       }
                     }
@@ -3466,10 +3765,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   onMouseDown={(e) => e.preventDefault()}
                                   onClick={() => {
                                     handlePlayerRsvpChange(player.id, 'present');
-                                    setTimeout(() => {
-                                      searchInputRef.current?.focus();
-                                      searchInputRef.current?.select();
-                                    }, 0);
+                                    selectSearchInput();
                                   }}
                                   style={{
                                     flex: 1,
@@ -3492,10 +3788,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   onMouseDown={(e) => e.preventDefault()}
                                   onClick={() => {
                                     handlePlayerRsvpChange(player.id, 'unknown');
-                                    setTimeout(() => {
-                                      searchInputRef.current?.focus();
-                                      searchInputRef.current?.select();
-                                    }, 0);
+                                    selectSearchInput();
                                   }}
                                   style={{
                                     flex: 1,
@@ -3517,10 +3810,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   onMouseDown={(e) => e.preventDefault()}
                                   onClick={() => {
                                     handlePlayerRsvpChange(player.id, 'absent');
-                                    setTimeout(() => {
-                                      searchInputRef.current?.focus();
-                                      searchInputRef.current?.select();
-                                    }, 0);
+                                    selectSearchInput();
                                   }}
                                   style={{
                                     flex: 1,
@@ -3589,6 +3879,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                         }
                                         setJoueursNonJoueurs(newNonJoueurs);
                                         updateRsvp(event.id, player.id, e.target.checked ? 'not_playing' : 'present', retards[player.id], departAnticipes[player.id]);
+                                        selectSearchInput();
                                       }}
                                       style={{ margin: 0 }}
                                     />
@@ -3603,7 +3894,10 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                   type="checkbox"
                                   id={`search-player-${player.id}`}
                                   checked={isPresent || isNotPlaying}
-                                  onChange={(e) => handlePlayerChange(player.id, e.target.checked)}
+                                  onChange={(e) => {
+                                    handlePlayerChange(player.id, e.target.checked);
+                                    selectSearchInput();
+                                  }}
                                   style={{ margin: 0 }}
                                 />
                                 {isPresent && (
@@ -3622,8 +3916,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                           newNonJoueurs = newNonJoueurs.filter(id => id !== player.id);
                                         }
                                         setJoueursNonJoueurs(newNonJoueurs);
-  updateRsvp(event.id, player.id, e.target.checked ? 'not_playing' : 'present', retards[player.id], departAnticipes[player.id]);
-}}
+                                        updateRsvp(event.id, player.id, e.target.checked ? 'not_playing' : 'present', retards[player.id], departAnticipes[player.id]);
+                                        selectSearchInput();
+                                      }}
                                       style={{ margin: 0 }}
                                     />
                                     Ne joue pas
@@ -3631,7 +3926,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                                 )}
                               </div>
                             )}
-                            <label htmlFor={!isFuture ? `search-player-${player.id}` : undefined} style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <label
+                              htmlFor={!isFuture ? `search-player-${player.id}` : undefined}
+                              onClick={!isFuture ? () => selectSearchInput() : undefined}
+                              style={{ margin: 0, cursor: !isFuture ? 'pointer' : 'default', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
+                            >
                               <b>{shortNamesMap[player.id] || `${player.firstName} ${player.lastName || ''}`}</b>
                               {data.teams.some(t => t.coaches?.includes(player.id)) && (
                                 <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.15)', color: '#a78bfa', border: '1px solid rgba(139, 92, 246, 0.3)', fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', lineHeight: '1.2' }}>
@@ -3666,6 +3965,8 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
           onClose={() => setShowMatchModal(false)}
         />
       )}
+
+      {renderAbsentSeriesModal()}
     </div>
   );
 };

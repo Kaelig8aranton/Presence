@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import type { EventData } from '../types';
@@ -16,7 +16,7 @@ interface EventCardProps {
 }
 
 export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode = 'detailed' }) => {
-  const { data, updateRsvp } = useData();
+  const { data, updateRsvp, updateRsvpBatch } = useData();
   const { user } = useAuth();
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const presents = event.joueursPresents || [];
@@ -160,6 +160,271 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
 
   const daysCount = getDaysDuration(event.date, event.dateEnd);
   const dateRangeFormatted = formatEventDateRange(event.date, event.dateEnd);
+
+  const [showAbsentSeriesModal, setShowAbsentSeriesModal] = useState(false);
+  const absentTimerRef = useRef<any>(null);
+  const isLongPressRef = useRef(false);
+
+  // Future events matching the same title/type
+  const matchingFutureEvents = data.events.filter(ev => {
+    if (ev.is_canceled === 1) return false;
+    if (ev.date < event.date) return false;
+    return (ev.type || '').trim().toLowerCase() === (event.type || '').trim().toLowerCase();
+  });
+
+  const nextFutureEvents = matchingFutureEvents.filter(ev => ev.id !== event.id);
+
+  const handleAbsentTouchStart = () => {
+    isLongPressRef.current = false;
+    if (absentTimerRef.current) clearTimeout(absentTimerRef.current);
+    absentTimerRef.current = setTimeout(() => {
+      isLongPressRef.current = true;
+      if (window.navigator?.vibrate) {
+        try { window.navigator.vibrate(50); } catch {}
+      }
+      setShowAbsentSeriesModal(true);
+    }, 500);
+  };
+
+  const handleAbsentTouchEnd = (e: React.MouseEvent | React.TouchEvent) => {
+    if (absentTimerRef.current) {
+      clearTimeout(absentTimerRef.current);
+      absentTimerRef.current = null;
+    }
+    if (!isLongPressRef.current) {
+      handleRsvpChange(e as any, 'absent');
+    }
+  };
+
+  const handleAbsentCancel = () => {
+    if (absentTimerRef.current) {
+      clearTimeout(absentTimerRef.current);
+      absentTimerRef.current = null;
+    }
+  };
+
+  const handleAbsentSingle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    updateRsvp(event.id, currentPlayerId, 'absent', 0, undefined);
+    setShowAbsentSeriesModal(false);
+  };
+
+  const handleAbsentAllSeries = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    const targetIds = matchingFutureEvents.map(e => e.id);
+    updateRsvpBatch(targetIds, currentPlayerId, 'absent');
+    setShowAbsentSeriesModal(false);
+  };
+
+  const handleAbsentResetNextToUnknown = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    updateRsvp(event.id, currentPlayerId, 'absent', 0, undefined);
+    if (nextFutureEvents.length > 0) {
+      updateRsvpBatch(nextFutureEvents.map(e => e.id), currentPlayerId, 'unknown');
+    }
+    setShowAbsentSeriesModal(false);
+  };
+
+  const handleResetAllToUnknown = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPlayerId) return;
+    const targetIds = matchingFutureEvents.map(e => e.id);
+    updateRsvpBatch(targetIds, currentPlayerId, 'unknown');
+    setShowAbsentSeriesModal(false);
+  };
+
+  const renderAbsentSeriesModal = () => {
+    if (!showAbsentSeriesModal) return null;
+    return (
+      <div 
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.7)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '16px'
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          setShowAbsentSeriesModal(false);
+        }}
+      >
+        <div 
+          style={{
+            background: 'var(--modal-bg)',
+            border: '1px solid var(--surface-border)',
+            borderRadius: '16px',
+            padding: '24px',
+            maxWidth: '440px',
+            width: '100%',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ fontSize: '1.4rem' }}>❌</span>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-primary)' }}>Gestion des absences</h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                {titleText} • {dateRangeFormatted}
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '4px' }}>
+            {/* Option 1: Absent cette séance uniquement */}
+            <button
+              type="button"
+              onClick={handleAbsentSingle}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '12px 14px',
+                borderRadius: '10px',
+                border: '1px solid var(--surface-border)',
+                background: 'var(--hover-bg)',
+                color: 'var(--text-primary)',
+                cursor: 'pointer',
+                textAlign: 'left'
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 'bold', fontSize: '0.92rem' }}>Cette séance uniquement</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  Absent seulement pour le {dateRangeFormatted}
+                </div>
+              </div>
+              <span style={{ color: '#f87171', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+            </button>
+
+            {/* Option 2: Absent pour toutes les séances futures de la série */}
+            {matchingFutureEvents.length > 1 && (
+              <button
+                type="button"
+                onClick={handleAbsentAllSeries}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  color: '#f87171',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', fontSize: '0.92rem' }}>
+                    Tous les « {event.type} » à venir
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#fca5a5', marginTop: '2px' }}>
+                    Absent sur les {matchingFutureEvents.length} séances à venir
+                  </div>
+                </div>
+                <span style={{ color: '#f87171', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+              </button>
+            )}
+
+            {/* Option 3: Absent cette séance mais Jsp pour les suivantes */}
+            {nextFutureEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAbsentResetNextToUnknown}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(234, 179, 8, 0.4)',
+                  background: 'rgba(234, 179, 8, 0.1)',
+                  color: '#facc15',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                    Absent ici, mais <span style={{ color: '#facc15' }}>« Jsp »</span> pour la suite
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Absent le {dateRangeFormatted} et remet les {nextFutureEvents.length} suivante{nextFutureEvents.length > 1 ? 's' : ''} en « Jsp »
+                  </div>
+                </div>
+                <span style={{ color: '#facc15', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+              </button>
+            )}
+
+            {/* Option 4: Remettre toutes les séances à venir en Jsp */}
+            {matchingFutureEvents.length > 1 && (
+              <button
+                type="button"
+                onClick={handleResetAllToUnknown}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(59, 130, 246, 0.4)',
+                  background: 'rgba(59, 130, 246, 0.1)',
+                  color: '#60a5fa',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 'bold', fontSize: '0.92rem' }}>
+                    Remettre toutes les séances à venir en « Jsp »
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#93c5fd', marginTop: '2px' }}>
+                    Réinitialise en « Jsp » les {matchingFutureEvents.length} séances de type « {event.type} »
+                  </div>
+                </div>
+                <span style={{ color: '#60a5fa', fontWeight: 'bold', fontSize: '1.1rem' }}>➜</span>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowAbsentSeriesModal(false);
+            }}
+            style={{
+              padding: '10px',
+              borderRadius: '8px',
+              border: '1px solid var(--surface-border)',
+              background: 'transparent',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              fontSize: '0.88rem',
+              marginTop: '4px'
+            }}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   if (viewMode === 'comments') {
     return (
@@ -309,21 +574,24 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
   }
 
   if (viewMode === 'compact') {
+    const showRsvpButtons = isFuture && !!currentPlayerId;
+
     return (
       <div 
         className="event-card compact-card" 
         onClick={onClick} 
         style={{ 
           cursor: onClick ? 'pointer' : 'default',
-          padding: '12px 16px',
-          borderRadius: '12px',
+          padding: '8px 14px',
+          borderRadius: '10px',
           background: 'var(--list-bg)',
           border: isCanceled ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid var(--surface-border)',
           display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'stretch',
-          gap: '12px',
-          marginBottom: '8px',
+          flexDirection: showRsvpButtons ? 'column' : 'row',
+          alignItems: showRsvpButtons ? 'stretch' : 'center',
+          justifyContent: 'space-between',
+          gap: showRsvpButtons ? '6px' : '8px',
+          marginBottom: '6px',
           transition: 'background 0.2s ease, border-color 0.2s ease',
           opacity: isCanceled ? 0.6 : 1
         }}
@@ -336,7 +604,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
           e.currentTarget.style.borderColor = isCanceled ? 'rgba(239, 68, 68, 0.3)' : 'var(--surface-border)';
         }}
       >
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.85rem' }}>
+        {/* Ligne 1 : Informations de la séance */}
+        <div style={{ flex: '1 1 auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.85rem' }}>
           <span style={{ fontWeight: 'bold', color: isCanceled ? '#ef4444' : 'var(--primary-color)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             <Calendar size={14} style={{ flexShrink: 0 }} />
             {dateRangeFormatted}
@@ -350,14 +619,14 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                 fontSize: '0.72rem',
                 fontWeight: 700
               }}>
-                {daysCount} jours
+                {daysCount} j
               </span>
             )}
           </span>
           <span style={{ color: 'var(--text-secondary)' }}>
             ⏰ {event.startTime} - {event.endTime}
             {event.effortDuration !== undefined && event.effortDuration !== null && (
-              <span style={{ marginLeft: '6px', fontSize: '0.75rem', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+              <span style={{ marginLeft: '4px', fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '1px 5px', borderRadius: '4px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
                 {event.effortDuration}m sport
               </span>
             )}
@@ -375,39 +644,74 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
             )}
           </span>
           {event.lieu && (
-            <span style={{ color: 'var(--text-secondary)', textDecoration: isCanceled ? 'line-through' : 'none' }}>
+            <span style={{ color: 'var(--text-secondary)', textDecoration: isCanceled ? 'line-through' : 'none', fontSize: '0.8rem' }}>
               📍 {event.lieu}
             </span>
           )}
           {isCanceled && (
             <span style={{ 
               fontSize: '0.7rem', fontWeight: 'bold', background: 'rgba(239, 68, 68, 0.2)', 
-              color: '#ef4444', padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase' 
+              color: '#ef4444', padding: '1px 5px', borderRadius: '4px', textTransform: 'uppercase' 
             }}>
               ❌ Annulé
             </span>
           )}
+          {!showRsvpButtons && (
+            <span className="badge" style={{ 
+              background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', 
+              color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)',
+              fontWeight: 600,
+              fontSize: '0.78rem',
+              padding: '2px 8px',
+              borderRadius: '12px',
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              marginLeft: 'auto'
+            }}>
+              👥 {presentsCount} présent{presentsCount > 1 ? 's' : ''}
+            </span>
+          )}
         </div>
 
-        {isFuture && currentPlayerId && (
+        {/* Ligne 2 (si séance à venir avec boutons RSVP) : Présents à gauche et boutons RSVP à droite */}
+        {showRsvpButtons && (
           <div 
             style={{
               display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-              minWidth: '95px'
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%',
+              gap: '8px',
+              paddingTop: '2px'
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '6px', overflow: 'hidden', height: 'auto', background: 'var(--list-bg)' }}>
+            <span className="badge" style={{ 
+              background: presentsCount > 0 ? 'var(--badge-green-bg)' : 'var(--badge-gray-bg)', 
+              color: presentsCount > 0 ? 'var(--badge-green-text)' : 'var(--badge-gray-text)',
+              fontWeight: 600,
+              fontSize: '0.78rem',
+              padding: '2px 8px',
+              borderRadius: '12px',
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px'
+            }}>
+              👥 {presentsCount} présent{presentsCount > 1 ? 's' : ''}
+            </span>
+
+            <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '6px', overflow: 'hidden', height: 'auto', background: 'var(--list-bg)', flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={(e) => handleRsvpChange(e, 'present')}
                 style={{
-                  flex: 1, padding: '6px 12px', border: 'none',
-                  background: isOwnPresent ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
+                  padding: '4px 8px', border: 'none',
+                  background: isOwnPresent ? 'rgba(34, 197, 94, 0.25)' : 'transparent',
                   color: isOwnPresent ? '#4ade80' : 'var(--text-secondary)',
-                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.78rem',
                   borderRight: '1px solid var(--surface-border)',
                   whiteSpace: 'nowrap'
                 }}
@@ -416,28 +720,42 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                 type="button"
                 onClick={(e) => handleRsvpChange(e, 'unknown')}
                 style={{
-                  flex: 1, padding: '6px 12px', border: 'none',
-                  background: isOwnUnknown ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                  padding: '4px 8px', border: 'none',
+                  background: isOwnUnknown ? 'rgba(59, 130, 246, 0.25)' : 'transparent',
                   color: isOwnUnknown ? '#60a5fa' : 'var(--text-secondary)',
-                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
+                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.78rem',
                   borderRight: '1px solid var(--surface-border)',
                   whiteSpace: 'nowrap'
                 }}
-              >Jsp encore</button>
+              >Jsp</button>
               <button
                 type="button"
-                onClick={(e) => handleRsvpChange(e, 'absent')}
+                onMouseDown={handleAbsentTouchStart}
+                onMouseUp={handleAbsentTouchEnd}
+                onMouseLeave={handleAbsentCancel}
+                onTouchStart={handleAbsentTouchStart}
+                onTouchEnd={handleAbsentTouchEnd}
+                onTouchCancel={handleAbsentCancel}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowAbsentSeriesModal(true);
+                }}
+                title="Clic: absent cette séance / Appui long: options de série"
                 style={{
-                  flex: 1, padding: '6px 12px', border: 'none',
-                  background: isOwnAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
+                  padding: '4px 8px', border: 'none',
+                  background: isOwnAbsent ? 'rgba(239, 68, 68, 0.25)' : 'transparent',
                   color: isOwnAbsent ? '#f87171' : 'var(--text-secondary)',
-                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
-                  whiteSpace: 'nowrap'
+                  fontWeight: 'bold', cursor: 'pointer', fontSize: '0.78rem',
+                  whiteSpace: 'nowrap',
+                  userSelect: 'none'
                 }}
               >Absent</button>
             </div>
           </div>
         )}
+
+        {renderAbsentSeriesModal()}
       </div>
     );
   }
@@ -704,13 +1022,25 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
             >Jsp encore</button>
             <button
               type="button"
-              onClick={(e) => handleRsvpChange(e, 'absent')}
+              onMouseDown={handleAbsentTouchStart}
+              onMouseUp={handleAbsentTouchEnd}
+              onMouseLeave={handleAbsentCancel}
+              onTouchStart={handleAbsentTouchStart}
+              onTouchEnd={handleAbsentTouchEnd}
+              onTouchCancel={handleAbsentCancel}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowAbsentSeriesModal(true);
+              }}
+              title="Clic: absent cette séance / Appui long: absent toute la série"
               style={{
                 flex: 1, padding: '7px 12px', border: 'none',
                 background: isOwnAbsent ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
                 color: isOwnAbsent ? '#f87171' : 'var(--text-secondary)',
                 fontWeight: 'bold', cursor: 'pointer', fontSize: '0.85rem',
-                whiteSpace: 'nowrap'
+                whiteSpace: 'nowrap',
+                userSelect: 'none'
               }}
             >Absent</button>
           </div>
@@ -757,7 +1087,13 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                 type="time"
                 value={event.departAnticipe?.[currentPlayerId] || event.endTime}
                 onChange={handleDepartChange}
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  try { (e.currentTarget as any).showPicker?.(); } catch {}
+                }}
+                onFocus={(e) => {
+                  try { (e.currentTarget as any).showPicker?.(); } catch {}
+                }}
                 style={{
                   width: '90px',
                   padding: '4px 6px',
@@ -765,6 +1101,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                   border: '1px solid var(--surface-border)',
                   background: 'var(--input-bg)',
                   color: 'var(--text-primary)',
+                  cursor: 'pointer',
                   margin: 0,
                   fontSize: '0.8rem'
                 }}
@@ -966,6 +1303,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
           </span>
         )}
       </div>
+
+      {renderAbsentSeriesModal()}
     </div>
   );
 };

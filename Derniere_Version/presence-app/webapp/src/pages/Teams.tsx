@@ -28,6 +28,24 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   const [showRapidTeamSearch, setShowRapidTeamSearch] = useState(false);
   const [rapidQuery, setRapidQuery] = useState('');
+  const rapidInputRef = useRef<HTMLInputElement>(null);
+
+  const selectRapidInput = () => {
+    const doSelect = () => {
+      if (rapidInputRef.current) {
+        rapidInputRef.current.focus({ preventScroll: true });
+        try {
+          rapidInputRef.current.setSelectionRange(0, rapidInputRef.current.value.length);
+          rapidInputRef.current.select();
+        } catch {
+          rapidInputRef.current.select();
+        }
+      }
+    };
+    doSelect();
+    setTimeout(doSelect, 50);
+    setTimeout(doSelect, 150);
+  };
   
   // États du formulaire
   const [teamName, setTeamName] = useState('');
@@ -49,7 +67,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   const chartContainerRef = useRef<HTMLDivElement>(null);
 
   // Tri de l'équipe et ordre personnalisé
-  const [teamSortOrder, setTeamSortOrder] = useState<'alpha' | 'players' | 'attendance' | 'sportTime' | 'custom'>('alpha');
+  const [teamSortOrder, setTeamSortOrder] = useState<'alpha' | 'players' | 'attendance' | 'sportTime' | 'investmentTime' | 'custom'>('alpha');
   const [customTeamOrder, setCustomTeamOrder] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('custom_team_order');
@@ -246,6 +264,31 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     return totalMins;
   };
 
+  const getTeamSeasonInvestmentTime = (team: TeamData) => {
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const currentSeason = getSeasonFromDate(todayStr);
+    const playerIds = team.players || [];
+    let totalMins = 0;
+
+    data.events.forEach(ev => {
+      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
+        playerIds.forEach(pid => {
+          if (ev.joueursPresents?.includes(pid)) {
+            const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+            const departureTime = ev.departAnticipe?.[pid];
+            const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+            const lateMins = ev.retard?.[pid] || 0;
+            const totalAbsenceMins = missedMins + lateMins;
+            const actualPersonalMins = Math.max(0, totalMinsEvent - totalAbsenceMins);
+            totalMins += actualPersonalMins;
+          }
+        });
+      }
+    });
+    return totalMins;
+  };
+
   const moveTeam = (teamId: string, direction: 'up' | 'down', currentList: TeamData[]) => {
     const orderedIds = currentList.map(t => t.id_equipe);
     const index = orderedIds.indexOf(teamId);
@@ -273,6 +316,8 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
       return getTeamSeasonAttendance(b) - getTeamSeasonAttendance(a);
     } else if (teamSortOrder === 'sportTime') {
       return getTeamSeasonSportTime(b) - getTeamSeasonSportTime(a);
+    } else if (teamSortOrder === 'investmentTime') {
+      return getTeamSeasonInvestmentTime(b) - getTeamSeasonInvestmentTime(a);
     } else if (teamSortOrder === 'custom') {
       const indexA = customTeamOrder.indexOf(a.id_equipe);
       const indexB = customTeamOrder.indexOf(b.id_equipe);
@@ -826,7 +871,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
               <select
                 id="list-team-sort"
                 value={teamSortOrder}
-                onChange={(e) => setTeamSortOrder(e.target.value as 'alpha' | 'players' | 'attendance' | 'sportTime' | 'custom')}
+                onChange={(e) => setTeamSortOrder(e.target.value as 'alpha' | 'players' | 'attendance' | 'sportTime' | 'investmentTime' | 'custom')}
                 style={{
                   padding: '6px 12px',
                   fontSize: '0.85rem',
@@ -840,6 +885,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                 <option value="players">Nombre de joueurs</option>
                 <option value="attendance">Assiduité (séances cum. saison)</option>
                 <option value="sportTime">Temps d'effort total (saison)</option>
+                <option value="investmentTime">Investissement perso (saison)</option>
                 <option value="custom">Personnalisé</option>
               </select>
             </div>
@@ -885,8 +931,13 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                       </span>
                     )}
                     {teamSortOrder === 'sportTime' && (
-                      <span style={{ fontSize: '0.85rem', color: 'var(--primary-color)' }}>
+                      <span style={{ fontSize: '0.85rem', color: '#10b981' }}>
                         ⏳ {formatMinutes(getTeamSeasonSportTime(team))}
+                      </span>
+                    )}
+                    {teamSortOrder === 'investmentTime' && (
+                      <span style={{ fontSize: '0.85rem', color: '#60a5fa' }}>
+                        ⏱️ {formatMinutes(getTeamSeasonInvestmentTime(team))}
                       </span>
                     )}
                     <span className="badge">
@@ -1194,6 +1245,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           </div>
 
           <input
+            ref={rapidInputRef}
             type="search"
             autoFocus
             placeholder="Rechercher un membre ou joueur..."
@@ -1231,7 +1283,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
-                        onClick={() => handleCoachCheckboxChange(p.id, !isCoach)}
+                        onClick={() => {
+                          handleCoachCheckboxChange(p.id, !isCoach);
+                          selectRapidInput();
+                        }}
                         style={{
                           padding: '4px 10px',
                           borderRadius: '6px',
@@ -1247,7 +1302,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                       </button>
                       <button
                         type="button"
-                        onClick={() => handlePlayerCheckboxChange(p.id, !isPlayer)}
+                        onClick={() => {
+                          handlePlayerCheckboxChange(p.id, !isPlayer);
+                          selectRapidInput();
+                        }}
                         style={{
                           padding: '4px 10px',
                           borderRadius: '6px',

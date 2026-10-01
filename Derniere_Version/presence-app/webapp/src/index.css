@@ -372,6 +372,15 @@ h2 {
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
+input[type="date"], input[type="time"] {
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+[data-theme="light"] input[type="date"], [data-theme="light"] input[type="time"] {
+  color-scheme: light;
+}
+
 .modal-content input:focus, .modal-content select:focus, .modal-content textarea:focus {
   outline: none;
   border-color: var(--primary-color);

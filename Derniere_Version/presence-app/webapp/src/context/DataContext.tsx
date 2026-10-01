@@ -17,6 +17,7 @@ interface DataContextType {
   addEvent: (event: EventData) => void;
   updateEvent: (event: EventData, updateSeries?: boolean) => void;
   updateRsvp: (eventId: string, playerId: string, status: 'present' | 'absent' | 'not_playing' | 'unknown', retard?: number, departAnticipe?: string) => void;
+  updateRsvpBatch: (eventIds: string[], playerId: string, status: 'present' | 'absent' | 'not_playing' | 'unknown') => void;
   deleteEvent: (id: string) => void;
   addPlayer: (player: Omit<PlayerData, 'id'>) => string; // retourne l'ID généré
   updatePlayer: (player: PlayerData) => void;
@@ -652,6 +653,52 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }).catch(e => console.error("Error updating RSVP", e));
   };
 
+  const updateRsvpBatch = (eventIds: string[], playerId: string, status: 'present' | 'absent' | 'not_playing' | 'unknown') => {
+    if (!eventIds.length || !playerId) return;
+    const eventIdSet = new Set(eventIds);
+    setData(prev => ({
+      ...prev,
+      events: prev.events.map(e => {
+        if (eventIdSet.has(e.id)) {
+          let newPresents = (e.joueursPresents || []).filter(id => id !== playerId);
+          let newAbsents = (e.joueursAbsents || []).filter(id => id !== playerId);
+          let newNonJoueurs = (e.joueursNonJoueurs || []).filter(id => id !== playerId);
+          let newRetards = { ...(e.retard || {}) };
+          let newDeparts = { ...(e.departAnticipe || {}) };
+
+          if (status === 'present') newPresents.push(playerId);
+          else if (status === 'absent') newAbsents.push(playerId);
+          else if (status === 'not_playing') newNonJoueurs.push(playerId);
+
+          if (status === 'unknown') {
+            delete newRetards[playerId];
+            delete newDeparts[playerId];
+          }
+
+          return {
+            ...e,
+            joueursPresents: newPresents,
+            joueursAbsents: newAbsents,
+            joueursNonJoueurs: newNonJoueurs,
+            retard: newRetards,
+            departAnticipe: newDeparts
+          };
+        }
+        return e;
+      })
+    }));
+
+    Promise.all(
+      eventIds.map(id =>
+        fetchWithAuth(`${API_URL}/events/${id}/rsvp`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId, status })
+        }).catch(err => console.error(`Error updating batch RSVP for event ${id}:`, err))
+      )
+    );
+  };
+
   const updateEvent = (updatedEvent: EventData, updateSeries?: boolean) => {
     setData(prev => {
       if (updateSeries && updatedEvent.seriesId) {
@@ -1245,6 +1292,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       updateMatch,
       deleteMatch,
       updateRsvp,
+      updateRsvpBatch,
       importData,
       restoreEvent,
       restorePlayer,

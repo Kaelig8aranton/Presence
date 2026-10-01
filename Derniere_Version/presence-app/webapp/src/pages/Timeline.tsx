@@ -220,6 +220,26 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   const [allowTeamGeneration, setAllowTeamGeneration] = useState(true);
   const [formScope, setFormScope] = useState<'club' | 'team'>('club');
 
+  const [manualVisibilityQuery, setManualVisibilityQuery] = useState('');
+  const manualSearchInputRef = useRef<HTMLInputElement>(null);
+
+  const selectManualSearchInput = () => {
+    const doSelect = () => {
+      if (manualSearchInputRef.current) {
+        manualSearchInputRef.current.focus({ preventScroll: true });
+        try {
+          manualSearchInputRef.current.setSelectionRange(0, manualSearchInputRef.current.value.length);
+          manualSearchInputRef.current.select();
+        } catch {
+          manualSearchInputRef.current.select();
+        }
+      }
+    };
+    doSelect();
+    setTimeout(doSelect, 50);
+    setTimeout(doSelect, 150);
+  };
+
   const shortNamesMap = getPlayerShortNamesMap(data.players || []);
 
   // Récurrence
@@ -1044,6 +1064,13 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     id="event-date-input"
                     value={date} 
                     onChange={(e) => setDate(e.target.value)} 
+                    onClick={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    onFocus={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    style={{ cursor: 'pointer' }}
                     required 
                   />
                 </div>
@@ -1054,6 +1081,13 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     id="event-date-end-input"
                     value={dateEnd} 
                     onChange={(e) => setDateEnd(e.target.value)} 
+                    onClick={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    onFocus={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    style={{ cursor: 'pointer' }}
                   />
                 </div>
               </div>
@@ -1067,8 +1101,36 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     id="event-start-time-input"
                     value={startTime} 
                     onChange={(e) => setStartTime(e.target.value)} 
+                    onClick={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    onFocus={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    style={{ cursor: 'pointer', marginBottom: '6px' }}
                     required 
                   />
+                  {/* Suggestions rapides horaires */}
+                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                    {['18:30', '19:00', '19:30', '20:00', '20:30', '21:00'].map(t => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setStartTime(t)}
+                        style={{
+                          padding: '2px 5px',
+                          fontSize: '0.72rem',
+                          borderRadius: '4px',
+                          border: startTime === t ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                          background: startTime === t ? 'rgba(59, 130, 246, 0.25)' : 'var(--input-bg)',
+                          color: startTime === t ? 'var(--primary-color)' : 'var(--text-secondary)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div>
                   <label htmlFor="event-end-time-input">Heure de fin :</label>
@@ -1077,7 +1139,35 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     id="event-end-time-input"
                     value={endTime} 
                     onChange={(e) => setEndTime(e.target.value)} 
+                    onClick={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    onFocus={(e) => {
+                      try { (e.currentTarget as any).showPicker?.(); } catch {}
+                    }}
+                    style={{ cursor: 'pointer', marginBottom: '6px' }}
                   />
+                  {/* Suggestions rapides horaires fin */}
+                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                    {['20:00', '20:30', '21:00', '21:30', '22:00', '22:30'].map(t => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setEndTime(t)}
+                        style={{
+                          padding: '2px 5px',
+                          fontSize: '0.72rem',
+                          borderRadius: '4px',
+                          border: endTime === t ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                          background: endTime === t ? 'rgba(59, 130, 246, 0.25)' : 'var(--input-bg)',
+                          color: endTime === t ? 'var(--primary-color)' : 'var(--text-secondary)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1137,27 +1227,57 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               {visibilityType === 'manual' && (
                 <div style={{ marginBottom: '12px' }}>
                   <label>Joueurs autorisés à voir l'événement :</label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', background: 'var(--list-bg)', borderRadius: '8px', border: '1px solid var(--surface-border)', maxHeight: '150px', overflowY: 'auto', marginBottom: '12px' }}>
-                    {data.players.filter(p => p.id !== user?.playerId).map(p => {
-                      const isChecked = visibilityUserIds.includes(p.id);
-                      return (
-                        <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', color: 'var(--text-primary)', fontSize: '0.9rem' }}>
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {
-                              if (isChecked) {
-                                setVisibilityUserIds(visibilityUserIds.filter(id => id !== p.id));
-                              } else {
-                                setVisibilityUserIds([...visibilityUserIds, p.id]);
-                              }
-                            }}
-                            style={{ width: '16px', height: '16px', margin: 0 }}
-                          />
-                          {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}
-                        </label>
-                      );
-                    })}
+                  <input
+                    ref={manualSearchInputRef}
+                    type="search"
+                    placeholder="🔍 Saisie rapide des joueurs..."
+                    value={manualVisibilityQuery}
+                    onChange={(e) => setManualVisibilityQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: '6px',
+                      background: 'var(--input-bg)',
+                      border: '1px solid var(--surface-border)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.88rem',
+                      marginBottom: '8px'
+                    }}
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', background: 'var(--list-bg)', borderRadius: '8px', border: '1px solid var(--surface-border)', maxHeight: '160px', overflowY: 'auto', marginBottom: '12px' }}>
+                    {data.players
+                      .filter(p => p.id !== user?.playerId)
+                      .filter(p => {
+                        if (!manualVisibilityQuery.trim()) return true;
+                        const q = manualVisibilityQuery.toLowerCase().trim();
+                        const name = `${p.firstName} ${p.lastName || ''} ${shortNamesMap[p.id] || ''}`.toLowerCase();
+                        return name.includes(q);
+                      })
+                      .map(p => {
+                        const isChecked = visibilityUserIds.includes(p.id);
+                        return (
+                          <label 
+                            key={p.id} 
+                            style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', color: 'var(--text-primary)', fontSize: '0.9rem' }}
+                            onClick={() => selectManualSearchInput()}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                if (isChecked) {
+                                  setVisibilityUserIds(visibilityUserIds.filter(id => id !== p.id));
+                                } else {
+                                  setVisibilityUserIds([...visibilityUserIds, p.id]);
+                                }
+                                selectManualSearchInput();
+                              }}
+                              style={{ width: '16px', height: '16px', margin: 0 }}
+                            />
+                            {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}
+                          </label>
+                        );
+                      })}
                   </div>
                 </div>
               )}

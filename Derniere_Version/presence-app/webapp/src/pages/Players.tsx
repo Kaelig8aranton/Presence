@@ -39,8 +39,8 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
   const [playerPostesCompetition, setPlayerPostesCompetition] = useState<string[]>([]);
   const [playerPostesSouhaites, setPlayerPostesSouhaites] = useState<string[]>([]);
 
-  const [sortOrder, setSortOrder] = useState<'alpha' | 'attendance' | 'sportTime' | 'bonnet' | 'team' | 'postes'>('alpha');
-  const [previousSortOrder, setPreviousSortOrder] = useState<'alpha' | 'attendance' | 'sportTime' | 'bonnet' | 'team'>('alpha');
+  const [sortOrder, setSortOrder] = useState<'alpha' | 'attendance' | 'sportTime' | 'personalTime' | 'bonnet' | 'team' | 'postes'>('alpha');
+  const [previousSortOrder, setPreviousSortOrder] = useState<'alpha' | 'attendance' | 'sportTime' | 'personalTime' | 'bonnet' | 'team'>('alpha');
   const [swappingPlayerId, setSwappingPlayerId] = useState<string | null>(null);
   const [generatingTokenForPlayerId, setGeneratingTokenForPlayerId] = useState<string | null>(null);
 
@@ -339,6 +339,25 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     }, 0);
   };
 
+  const getPlayerSeasonPersonalTime = (playerId: string) => {
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const currentSeason = getSeasonFromDate(todayStr);
+    
+    return data.events.reduce((totalMins, ev) => {
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
+        const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+        const departureTime = ev.departAnticipe?.[playerId];
+        const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+        const lateMins = ev.retard?.[playerId] || 0;
+        const totalAbsenceMins = missedMins + lateMins;
+        const actualPersonalMins = Math.max(0, totalMinsEvent - totalAbsenceMins);
+        return totalMins + actualPersonalMins;
+      }
+      return totalMins;
+    }, 0);
+  };
+
   // Liste globale triée selon l'option de tri active (mémorisée si affichage des postes)
   const activeSort = sortOrder === 'postes' ? previousSortOrder : sortOrder;
 
@@ -352,6 +371,10 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     } else if (activeSort === 'sportTime') {
       const timeA = getPlayerSeasonSportTime(a.id);
       const timeB = getPlayerSeasonSportTime(b.id);
+      return timeB - timeA;
+    } else if (activeSort === 'personalTime') {
+      const timeA = getPlayerSeasonPersonalTime(a.id);
+      const timeB = getPlayerSeasonPersonalTime(b.id);
       return timeB - timeA;
     } else if (activeSort === 'bonnet') {
       const numA = a.bonnet ? parseInt(a.bonnet, 10) : Infinity;
@@ -1140,7 +1163,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                 id="list-player-sort"
                 value={sortOrder}
                 onChange={(e) => {
-                  const val = e.target.value as 'alpha' | 'attendance' | 'sportTime' | 'bonnet' | 'team' | 'postes';
+                  const val = e.target.value as 'alpha' | 'attendance' | 'sportTime' | 'personalTime' | 'bonnet' | 'team' | 'postes';
                   if (val !== 'postes') {
                     setPreviousSortOrder(val);
                   }
@@ -1159,6 +1182,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                 <option value="alpha">Alphabétique (prénom)</option>
                 <option value="attendance">Assiduité (séances)</option>
                 <option value="sportTime">Temps d'effort total (saison)</option>
+                <option value="personalTime">Investissement perso (saison)</option>
                 <option value="bonnet">Numéro de bonnet</option>
                 <option value="team">Par équipe</option>
                 <option value="postes">Priorités des postes</option>
@@ -1328,6 +1352,11 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                       {(sortOrder === 'sportTime' || (sortOrder === 'postes' && previousSortOrder === 'sportTime')) && (
                         <span style={{ marginLeft: '12px', fontSize: '0.85rem', color: '#10b981' }}>
                           ⏳ {formatMinutes(getPlayerSeasonSportTime(player.id))}
+                        </span>
+                      )}
+                      {(sortOrder === 'personalTime' || (sortOrder === 'postes' && previousSortOrder === 'personalTime')) && (
+                        <span style={{ marginLeft: '12px', fontSize: '0.85rem', color: '#60a5fa' }}>
+                          ⏱️ {formatMinutes(getPlayerSeasonPersonalTime(player.id))}
                         </span>
                       )}
                     </div>
