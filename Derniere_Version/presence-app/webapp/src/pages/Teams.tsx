@@ -1045,26 +1045,71 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
               </span>
             </div>
 
-            <div className="stats-container" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', margin: 0 }}>
-              <div className="stat-box" style={{ background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))', border: '1px solid var(--surface-border)', padding: '12px' }}>
-                <div className="stat-value" style={{ fontSize: '1.35rem', color: 'var(--primary-color)' }}>
-                  {clubSeasonStats.sessions}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))',
+                border: '1px solid var(--surface-border)',
+                flexWrap: 'wrap',
+                gap: '6px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ fontSize: '1.1rem' }}>📅</span>
+                  <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                    Nb séances cette saison :
+                  </span>
                 </div>
-                <div className="stat-label">Nb séances cette saison</div>
+                <strong style={{ fontSize: '1.05rem', color: 'var(--primary-color)' }}>
+                  {clubSeasonStats.sessions} {clubSeasonStats.sessions > 1 ? 'séances' : 'séance'}
+                </strong>
               </div>
 
-              <div className="stat-box" style={{ background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))', border: '1px solid var(--surface-border)', padding: '12px' }}>
-                <div className="stat-value" style={{ fontSize: '1.35rem', color: '#60a5fa' }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))',
+                border: '1px solid var(--surface-border)',
+                flexWrap: 'wrap',
+                gap: '6px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ fontSize: '1.1rem' }}>⏱️</span>
+                  <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                    Temps d'investissement perso cette saison :
+                  </span>
+                </div>
+                <strong style={{ fontSize: '1.05rem', color: '#60a5fa' }}>
                   {formatMinutes(clubSeasonStats.personalMins)}
-                </div>
-                <div className="stat-label">Temps d'investissement perso cette saison</div>
+                </strong>
               </div>
 
-              <div className="stat-box" style={{ background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))', border: '1px solid var(--surface-border)', padding: '12px' }}>
-                <div className="stat-value" style={{ fontSize: '1.35rem', color: '#10b981' }}>
-                  {formatMinutes(clubSeasonStats.sportMins)}
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))',
+                border: '1px solid var(--surface-border)',
+                flexWrap: 'wrap',
+                gap: '6px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ fontSize: '1.1rem' }}>⏳</span>
+                  <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                    Temps d'effort cette saison :
+                  </span>
                 </div>
-                <div className="stat-label">Temps d'effort cette saison</div>
+                <strong style={{ fontSize: '1.05rem', color: '#10b981' }}>
+                  {formatMinutes(clubSeasonStats.sportMins)}
+                </strong>
               </div>
             </div>
           </div>
