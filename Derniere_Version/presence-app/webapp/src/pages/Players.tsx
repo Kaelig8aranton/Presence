@@ -1185,6 +1185,19 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
             </div>
           </div>
 
+          {activeSort === 'personalTime' && (
+            <div style={{
+              fontStyle: 'italic',
+              fontSize: '0.82rem',
+              color: 'var(--text-secondary)',
+              marginTop: '-6px',
+              marginBottom: '14px',
+              lineHeight: '1.4'
+            }}>
+              ℹ️ L'investissement personnel correspond à la durée totale de présence aux événements (le temps d'effort y est inclus, déduction faite des retards et départs anticipés).
+            </div>
+          )}
+
           {sortOrder === 'postes' && user?.role === 'admin' && (
             <div style={{
               background: 'rgba(99, 102, 241, 0.1)',

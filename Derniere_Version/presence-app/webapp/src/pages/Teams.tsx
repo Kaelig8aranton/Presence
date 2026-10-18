@@ -952,6 +952,19 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             </div>
           </div>
 
+          {teamSortOrder === 'investmentTime' && (
+            <div style={{
+              fontStyle: 'italic',
+              fontSize: '0.82rem',
+              color: 'var(--text-secondary)',
+              marginTop: '-6px',
+              marginBottom: '14px',
+              lineHeight: '1.4'
+            }}>
+              ℹ️ L'investissement personnel correspond à la durée totale de présence aux événements (le temps d'effort y est inclus, déduction faite des retards et départs anticipés).
+            </div>
+          )}
+
           <div className="checkbox-list">
             {sortedTeams.length === 0 ? (
               <p className="text-center text-secondary" style={{ padding: '20px' }}>Aucune équipe enregistrée.</p>
