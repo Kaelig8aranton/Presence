@@ -17,7 +17,8 @@ interface EventCardProps {
 
 export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode = 'detailed' }) => {
   const { data, updateRsvp, updateRsvpBatch } = useData();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
+  const [isReminding, setIsReminding] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const presents = event.joueursPresents || [];
   const absents = event.joueursAbsents || [];
@@ -66,6 +67,30 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
     const val = e.target.value;
     const currentStatus = isOwnNotPlaying ? 'not_playing' : isOwnAbsent ? 'absent' : isOwnPresent ? 'present' : 'unknown';
     updateRsvp(event.id, currentPlayerId, currentStatus, event.retard?.[currentPlayerId] || 0, val);
+  };
+
+  const handleQuickRemind = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!token) return;
+    setIsReminding(true);
+    try {
+      const res = await fetch(`/api/events/${event.id}/remind-unresponded`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const result = await res.json();
+      if (res.ok) {
+        alert(`📲 ${result.message || 'Relances envoyées avec succès !'}`);
+      } else {
+        alert(`Erreur : ${result.error || "Impossible d'envoyer les relances."}`);
+      }
+    } catch (err: any) {
+      alert(`Erreur réseau : ${err.message}`);
+    } finally {
+      setIsReminding(false);
+    }
   };
 
   const getTeamPriority = (teamName: string): number => {
@@ -703,6 +728,29 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               👥 {presentsCount} présent{presentsCount > 1 ? 's' : ''}
             </span>
 
+            {user?.role === 'admin' && isFuture && !isCanceled && (
+              <button
+                type="button"
+                onClick={handleQuickRemind}
+                disabled={isReminding}
+                title="Relancer les personnes sans réponse (jsp encore) avec une notification push"
+                style={{
+                  background: 'rgba(59, 130, 246, 0.15)',
+                  border: '1px solid rgba(59, 130, 246, 0.3)',
+                  color: '#60a5fa',
+                  borderRadius: '6px',
+                  padding: '2px 6px',
+                  fontSize: '0.78rem',
+                  cursor: isReminding ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '2px'
+                }}
+              >
+                <span>📲🔔</span>
+              </button>
+            )}
+
             <div style={{ display: 'flex', border: '1px solid var(--surface-border)', borderRadius: '6px', overflow: 'hidden', height: 'auto', background: 'var(--list-bg)', flexShrink: 0 }}>
               <button
                 type="button"
@@ -852,43 +900,95 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               ❌ ANNULÉ
             </span>
           )}
+          {user?.role === 'admin' && isFuture && !isCanceled && (
+            <button
+              type="button"
+              onClick={handleQuickRemind}
+              disabled={isReminding}
+              title="Relancer uniquement les personnes conviées sans réponse (jsp encore) avec une notification push"
+              style={{
+                marginLeft: 'auto',
+                background: 'rgba(59, 130, 246, 0.15)',
+                color: '#60a5fa',
+                border: '1px solid rgba(59, 130, 246, 0.35)',
+                borderRadius: '8px',
+                padding: '4px 10px',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                cursor: isReminding ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <span>📲🔔</span>
+              <span>{isReminding ? 'Envoi...' : 'Relancer jsp'}</span>
+            </button>
+          )}
         </div>
 
-      {event.videoLink && canViewVideo(event, user, data.players) && (
-        <div onClick={(e) => e.stopPropagation()}>
-          <a
-            href={event.videoLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Voir la vidéo"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '5px 12px',
-              borderRadius: '8px',
-              background: 'rgba(255, 0, 0, 0.12)',
-              border: '1px solid rgba(255, 0, 0, 0.3)',
-              color: '#ff4444',
-              textDecoration: 'none',
-              fontSize: '0.82rem',
-              fontWeight: '600',
-              transition: 'background 0.15s, border-color 0.15s'
-            }}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255, 0, 0, 0.22)';
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255, 0, 0, 0.12)';
-            }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-            </svg>
-          </a>
+      {/* Bouton Vidéo + Images uploadées sur la même ligne horizontale */}
+      {((event.videoLink && canViewVideo(event, user, data.players)) || (parsedComment.images && parsedComment.images.length > 0)) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', opacity: isCanceled ? 0.5 : 1 }}>
+          {event.videoLink && canViewVideo(event, user, data.players) && (
+            <a
+              href={event.videoLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title="Voir la vidéo"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 12px',
+                height: '42px',
+                borderRadius: '8px',
+                background: 'rgba(255, 0, 0, 0.12)',
+                border: '1px solid rgba(255, 0, 0, 0.3)',
+                color: '#ff4444',
+                textDecoration: 'none',
+                fontSize: '0.82rem',
+                fontWeight: '600',
+                transition: 'background 0.15s, border-color 0.15s',
+                boxSizing: 'border-box'
+              }}
+              onMouseEnter={(e) => {
+                (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255, 0, 0, 0.22)';
+              }}
+              onMouseLeave={(e) => {
+                (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255, 0, 0, 0.12)';
+              }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+              </svg>
+            </a>
+          )}
+
+          {parsedComment.images && parsedComment.images.map((img, idx) => (
+            <img 
+              key={idx} 
+              src={img} 
+              alt={`Event comment image ${idx}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxImg(img);
+              }}
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '8px',
+                objectFit: 'cover',
+                border: '1px solid var(--surface-border)',
+                cursor: 'zoom-in'
+              }}
+              title="Cliquer pour agrandir"
+            />
+          ))}
         </div>
       )}
-
 
       {parsedComment.text && parsedComment.text.trim() && (
         <div style={{ 
@@ -903,31 +1003,6 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
           textDecoration: isCanceled ? 'line-through' : 'none'
         }}>
           📝 {parsedComment.text}
-        </div>
-      )}
-
-      {parsedComment.images && parsedComment.images.length > 0 && (
-        <div
-          style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', opacity: isCanceled ? 0.5 : 1 }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {parsedComment.images.map((img, idx) => (
-            <img 
-              key={idx} 
-              src={img} 
-              alt={`Event comment image ${idx}`}
-              onClick={() => setLightboxImg(img)}
-              style={{
-                width: '60px',
-                height: '60px',
-                borderRadius: '8px',
-                objectFit: 'cover',
-                border: '1px solid var(--surface-border)',
-                cursor: 'zoom-in'
-              }}
-              title="Cliquer pour agrandir"
-            />
-          ))}
         </div>
       )}
 

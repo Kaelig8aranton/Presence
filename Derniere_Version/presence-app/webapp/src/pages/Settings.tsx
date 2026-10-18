@@ -9,8 +9,9 @@ import type { EventData } from '../types';
 import { 
   Shield, History, Users, LogOut, KeyRound, Brain,
   ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
-  Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2
+  Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity
 } from 'lucide-react';
+import { ServerTrafficSection } from '../components/ServerTrafficSection';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { PositionBufferManager } from '../components/PositionBufferManager';
 import { OnlineBadge } from '../components/OnlineBadge';
@@ -200,6 +201,39 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
   const [pushSupported, setPushSupported] = useState(false);
   const [pushLoading, setPushLoading] = useState(true);
+
+  // Self account deletion states
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+
+  const handleDeleteOwnAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== 'SUPPRIMER') {
+      alert("Veuillez saisir exactement 'SUPPRIMER' pour confirmer la suppression.");
+      return;
+    }
+    setIsDeletingAccount(true);
+    try {
+      const res = await fetch(`${API_URL}/users/me`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const result = await res.json();
+      if (res.ok) {
+        alert("Votre compte et vos données personnelles ont été supprimés avec succès.");
+        setShowDeleteAccountModal(false);
+        logout();
+      } else {
+        alert(`Erreur : ${result.error || 'Impossible de supprimer le compte.'}`);
+      }
+    } catch (err: any) {
+      alert(`Erreur réseau : ${err.message}`);
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
 
   // Check support and subscription status on load
   useEffect(() => {
@@ -1876,6 +1910,15 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       visible: user?.role === 'admin'
     },
     {
+      id: 'server_traffic',
+      title: 'Affluence & Charge Serveur',
+      subtitle: 'Historique des connexions simultanées, pic maximal et durée',
+      icon: Activity,
+      color: '#06b6d4',
+      bgColor: 'rgba(6, 182, 212, 0.15)',
+      visible: user?.role === 'admin'
+    },
+    {
       id: 'bug_report',
       title: 'Signaler un bug',
       subtitle: 'Envoyer un rapport ou une suggestion avec capture',
@@ -2280,6 +2323,52 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                         Enregistrer les modifications
                       </button>
                     </form>
+
+                    {/* Zone de suppression du compte et des données personnelles */}
+                    <div style={{
+                      marginTop: '32px',
+                      padding: '18px 20px',
+                      background: 'rgba(239, 68, 68, 0.06)',
+                      border: '1px solid rgba(239, 68, 68, 0.25)',
+                      borderRadius: '12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Trash2 size={18} style={{ color: '#ef4444' }} />
+                        <h4 style={{ margin: 0, color: '#ef4444', fontSize: '1rem' }}>
+                          Supprimer mon compte et mes données
+                        </h4>
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: '1.5' }}>
+                        Vous pouvez supprimer définitivement votre compte utilisateur, vos abonnements aux notifications ainsi que vos coordonnées personnelles associées, sans devoir recourir à un administrateur.
+                      </p>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteConfirmText('');
+                            setShowDeleteAccountModal(true);
+                          }}
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.15)',
+                            color: '#f87171',
+                            border: '1px solid rgba(239, 68, 68, 0.35)',
+                            borderRadius: '8px',
+                            padding: '8px 14px',
+                            fontSize: '0.86rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          <Trash2 size={15} /> Supprimer définitivement mon compte
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </>
               )}
@@ -2389,6 +2478,35 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     </div>
                   </div>
                   <ExternalLink size={18} style={{ color: '#fbbf24', flexShrink: 0 }} />
+                </a>
+
+                <a
+                  href="https://docs.google.com/spreadsheets/d/1q6QHAk4PGAzPSFyyylIqE6DnE96yk9au4xv2hiT-dQQ/edit?usp=drive_link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '14px 16px',
+                    borderRadius: '12px',
+                    background: 'rgba(168, 85, 247, 0.08)',
+                    border: '1px solid rgba(168, 85, 247, 0.3)',
+                    color: 'var(--text-primary)',
+                    textDecoration: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(168, 85, 247, 0.16)'}
+                  onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(168, 85, 247, 0.08)'}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{ fontSize: '1.4rem' }}>🏋️</span>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#c084fc' }}>Tests Physiques</div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Tableau de suivi des tests et performances physiques</div>
+                    </div>
+                  </div>
+                  <ExternalLink size={18} style={{ color: '#c084fc', flexShrink: 0 }} />
                 </a>
               </div>
             </div>
@@ -3790,6 +3908,13 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
             </div>
           )}
 
+          {/* 7.1 SECTION AFFLUENCE & CHARGE SERVEUR */}
+          {activeSection === 'server_traffic' && user?.role === 'admin' && (
+            <div className="event-card" style={{ marginBottom: '16px' }}>
+              <ServerTrafficSection token={token} />
+            </div>
+          )}
+
           {/* 8. SECTION SIGNALER UN BUG */}
           {activeSection === 'bug_report' && user && (
             <div className="event-card" style={{ marginBottom: '16px' }}>
@@ -4059,6 +4184,116 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
           onClose={() => setSelectedLogEvent(null)}
           onEdit={() => {}}
         />
+      )}
+
+      {/* MODALE DE CONFIRMATION DE SUPPRESSION DU COMPTE */}
+      {showDeleteAccountModal && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.75)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setShowDeleteAccountModal(false)}
+        >
+          <div
+            style={{
+              background: 'var(--modal-bg, #1e293b)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              borderRadius: '16px',
+              padding: '24px',
+              maxWidth: '440px',
+              width: '100%',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontSize: '1.5rem' }}>⚠️</span>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#ef4444' }}>
+                  Supprimer mon compte et mes données
+                </h3>
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  Action définitive et immédiate
+                </span>
+              </div>
+            </div>
+
+            <div style={{ fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: '1.5' }}>
+              <p style={{ margin: 0, marginBottom: '8px' }}>
+                Êtes-vous certain de vouloir supprimer votre compte <strong>{user?.username}</strong> ?
+              </p>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+                Votre identifiant de connexion, vos abonnements aux notifications ainsi que vos informations personnelles (email, téléphone) seront définitivement supprimés.
+              </p>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.82rem', marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                Pour confirmer, veuillez taper <strong>SUPPRIMER</strong> ci-dessous :
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="SUPPRIMER"
+                style={{ width: '100%', borderColor: deleteConfirmText.trim().toUpperCase() === 'SUPPRIMER' ? '#ef4444' : undefined }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteAccountModal(false);
+                  setDeleteConfirmText('');
+                }}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid var(--surface-border)',
+                  color: 'var(--text-secondary)',
+                  borderRadius: '8px',
+                  padding: '8px 14px',
+                  fontSize: '0.86rem',
+                  cursor: 'pointer'
+                }}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteOwnAccount}
+                disabled={deleteConfirmText.trim().toUpperCase() !== 'SUPPRIMER' || isDeletingAccount}
+                style={{
+                  background: deleteConfirmText.trim().toUpperCase() === 'SUPPRIMER' ? '#ef4444' : 'rgba(239, 68, 68, 0.3)',
+                  border: 'none',
+                  color: '#fff',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                  cursor: deleteConfirmText.trim().toUpperCase() === 'SUPPRIMER' && !isDeletingAccount ? 'pointer' : 'not-allowed',
+                  boxShadow: deleteConfirmText.trim().toUpperCase() === 'SUPPRIMER' ? '0 2px 8px rgba(239, 68, 68, 0.4)' : 'none'
+                }}
+              >
+                {isDeletingAccount ? 'Suppression...' : 'Confirmer la suppression'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

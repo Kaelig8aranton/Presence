@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, Search, X } from 'lucide-react';
-import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
+import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
 import type { TeamData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { TacticalHexagonView } from '../components/TacticalHexagonView';
@@ -216,11 +216,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
       ...(team.players || []),
       ...(team.coaches || [])
     ])).filter(Boolean);
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     let count = 0;
     data.events.forEach(ev => {
-      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
+      if (ev.is_canceled === 1) return;
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason) {
         playerIds.forEach(pid => {
           if (ev.joueursPresents?.includes(pid)) {
             count++;
@@ -236,15 +235,14 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
       ...(team.players || []),
       ...(team.coaches || [])
     ])).filter(Boolean);
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     
     let totalMins = 0;
     data.events.forEach(ev => {
-      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
+      if (ev.is_canceled === 1) return;
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason) {
         playerIds.forEach(pid => {
           if (ev.joueursPresents?.includes(pid)) {
-            const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+            const totalMinsEvent = getEventTotalMinutes(ev);
             const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
             let sportMins = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMinsEvent;
             if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
@@ -253,9 +251,13 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             }
             const departureTime = ev.departAnticipe?.[pid];
             const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+            const lateMins = ev.retard?.[pid] || 0;
+            const totalAbsenceMins = missedMins + lateMins;
+            const nonEffortMins = Math.max(0, totalMinsEvent - sportMins);
+            const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
             const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
             if (!isNotPlaying) {
-              totalMins += Math.max(0, sportMins - missedMins);
+              totalMins += Math.max(0, sportMins - remainingAbsenceAfterNonEffort);
             }
           }
         });
@@ -265,17 +267,18 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   };
 
   const getTeamSeasonInvestmentTime = (team: TeamData) => {
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const currentSeason = getSeasonFromDate(todayStr);
-    const playerIds = team.players || [];
+    const playerIds = Array.from(new Set([
+      ...(team.players || []),
+      ...(team.coaches || [])
+    ])).filter(Boolean);
     let totalMins = 0;
 
     data.events.forEach(ev => {
-      if (ev.date <= todayStr && getSeasonFromDate(ev.date) === currentSeason) {
+      if (ev.is_canceled === 1) return;
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason) {
         playerIds.forEach(pid => {
           if (ev.joueursPresents?.includes(pid)) {
-            const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+            const totalMinsEvent = getEventTotalMinutes(ev);
             const departureTime = ev.departAnticipe?.[pid];
             const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
             const lateMins = ev.retard?.[pid] || 0;
@@ -288,6 +291,59 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     });
     return totalMins;
   };
+
+  // Statistiques cumulées de l'ensemble du club (somme de toutes les personnes)
+  const clubSeasonStats = useMemo(() => {
+    const clubPlayerIds = new Set(data.players.map(p => p.id));
+
+    let totalSessions = 0;
+    let totalSportMins = 0;
+    let totalPersonalMins = 0;
+
+    data.events.forEach(ev => {
+      if (ev.is_canceled === 1) return;
+      if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason) {
+        const totalMinsEvent = getEventTotalMinutes(ev);
+        const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
+        
+        let baseSportMins = ev.effortDuration !== undefined && ev.effortDuration !== null 
+          ? ev.effortDuration 
+          : totalMinsEvent;
+
+        if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
+          const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
+          baseSportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
+        }
+
+        const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
+
+        (ev.joueursPresents || []).forEach(pid => {
+          if (clubPlayerIds.has(pid)) {
+            totalSessions++;
+
+            const departureTime = ev.departAnticipe?.[pid];
+            const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+            const lateMins = ev.retard?.[pid] || 0;
+            const totalAbsenceMins = missedMins + lateMins;
+
+            const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
+            const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
+            const actualSportMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsenceAfterNonEffort);
+            totalSportMins += actualSportMins;
+
+            const actualPersonalMins = Math.max(0, totalMinsEvent - totalAbsenceMins);
+            totalPersonalMins += actualPersonalMins;
+          }
+        });
+      }
+    });
+
+    return {
+      sessions: totalSessions,
+      sportMins: totalSportMins,
+      personalMins: totalPersonalMins
+    };
+  }, [data.events, data.players, data.matchs, currentSeason]);
 
   const moveTeam = (teamId: string, direction: 'up' | 'down', currentList: TeamData[]) => {
     const orderedIds = currentList.map(t => t.id_equipe);
@@ -435,7 +491,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     }
 
     data.events.forEach(ev => {
-      if (!ev.date || ev.date > todayStr) return;
+      if (!ev.date || !isPastEvent(ev) || ev.is_canceled === 1) return;
 
       const evDate = parseLocalDate(ev.date);
       if (isNaN(evDate.getTime())) return;
@@ -473,7 +529,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
 
 
           // Calculer les durées de cet événement
-          const totalMins = getDurationMinutes(ev.startTime, ev.endTime);
+          const totalMins = getEventTotalMinutes(ev);
           const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
           
           let sportMins = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMins;
@@ -486,21 +542,26 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
 
           const departureTime = ev.departAnticipe?.[pid];
           const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+          const retardMins = ev.retard?.[pid] || 0;
+          const totalAbsenceMins = missedMins + retardMins;
+          const nonEffortMins = Math.max(0, totalMins - sportMins);
+          const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
           const isTeamScope = ev.scope === 'team';
           
           const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
-          const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, sportMins - missedMins);
+          const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, sportMins - remainingAbsenceAfterNonEffort);
+          const adjustedPersonalMins = Math.max(0, totalMins - totalAbsenceMins);
 
           // 1. Accumulate statistics ONLY if within the selected period range
           if (ev.date >= filterStartDateStr) {
             presencesRange++;
-            personalRange += Math.max(0, totalMins - missedMins);
+            personalRange += adjustedPersonalMins;
             if (isTeamScope) {
               sportPersoRange += adjustedSportMins;
             } else {
               sportClubRange += adjustedSportMins;
             }
-            retardRange += ev.retard?.[pid] || 0;
+            retardRange += retardMins;
           }
 
           // 2. Accumulate chart bars depending on the range scale
@@ -947,6 +1008,52 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                 </div>
               ))
             )}
+          </div>
+
+          {/* Encadré statistiques globales du club (somme de toutes les personnes) */}
+          <div style={{
+            marginTop: '24px',
+            marginBottom: '16px',
+            padding: '16px 18px',
+            borderRadius: '14px',
+            background: 'var(--card-bg)',
+            border: '1px solid rgba(99, 102, 241, 0.3)',
+            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.15)'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.25rem' }}>🏛️</span>
+                <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
+                  Total du club (cette saison)
+                </span>
+              </div>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Somme de toutes les personnes du club
+              </span>
+            </div>
+
+            <div className="stats-container" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', margin: 0 }}>
+              <div className="stat-box" style={{ background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))', border: '1px solid var(--surface-border)', padding: '12px' }}>
+                <div className="stat-value" style={{ fontSize: '1.35rem', color: 'var(--primary-color)' }}>
+                  {clubSeasonStats.sessions}
+                </div>
+                <div className="stat-label">Nb séances cette saison</div>
+              </div>
+
+              <div className="stat-box" style={{ background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))', border: '1px solid var(--surface-border)', padding: '12px' }}>
+                <div className="stat-value" style={{ fontSize: '1.35rem', color: '#60a5fa' }}>
+                  {formatMinutes(clubSeasonStats.personalMins)}
+                </div>
+                <div className="stat-label">Temps d'investissement perso cette saison</div>
+              </div>
+
+              <div className="stat-box" style={{ background: 'var(--surface-bg, rgba(255, 255, 255, 0.03))', border: '1px solid var(--surface-border)', padding: '12px' }}>
+                <div className="stat-value" style={{ fontSize: '1.35rem', color: '#10b981' }}>
+                  {formatMinutes(clubSeasonStats.sportMins)}
+                </div>
+                <div className="stat-label">Temps d'effort cette saison</div>
+              </div>
+            </div>
           </div>
 
           {user && (

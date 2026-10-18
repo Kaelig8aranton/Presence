@@ -966,6 +966,18 @@ export async function initDb() {
     )
   `);
 
+  // 13. Connection Metrics Table (Traffic & Peak concurrency history)
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS connection_metrics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT NOT NULL,
+      total_online INTEGER NOT NULL,
+      authenticated_count INTEGER NOT NULL,
+      anonymous_count INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_connection_metrics_timestamp ON connection_metrics(timestamp);
+  `);
+
   // Generate VAPID keys if they don't exist
   let publicKeyRow = await database.get("SELECT value FROM settings WHERE key = 'vapid_public_key'");
   let privateKeyRow = await database.get("SELECT value FROM settings WHERE key = 'vapid_private_key'");

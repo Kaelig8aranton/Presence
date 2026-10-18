@@ -114,3 +114,25 @@ export function formatMinutes(mins: number): string {
   const m = mins % 60;
   return (h ? (h + ' h ') : '') + m + ' min';
 }
+
+// Déterminer si un événement est passé
+export function isPastEvent(ev: { date: string; dateEnd?: string; startTime?: string; endTime?: string }): boolean {
+  if (!ev || !ev.date) return false;
+  const dStr = ev.dateEnd || ev.date;
+  const tStr = ev.endTime || ev.startTime || "23:59";
+  return parseLocalDateTime(dStr, tStr).getTime() < Date.now();
+}
+
+// Durée totale en minutes d'un événement (prenant en compte date début, date fin multi-jours, heure début et heure fin)
+export function getEventTotalMinutes(event: { date: string; dateEnd?: string; startTime: string; endTime: string }): number {
+  if (!event || !event.startTime || !event.endTime) return 0;
+  if (event.date && event.dateEnd && event.dateEnd !== event.date) {
+    const startDt = parseLocalDateTime(event.date, event.startTime);
+    const endDt = parseLocalDateTime(event.dateEnd, event.endTime);
+    if (!isNaN(startDt.getTime()) && !isNaN(endDt.getTime()) && endDt.getTime() > startDt.getTime()) {
+      return Math.round((endDt.getTime() - startDt.getTime()) / (1000 * 60));
+    }
+  }
+  return getDurationMinutes(event.startTime, event.endTime);
+}
+

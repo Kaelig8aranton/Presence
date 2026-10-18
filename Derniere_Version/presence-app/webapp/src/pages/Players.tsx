@@ -3,7 +3,7 @@ import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, Calendar } from 'lucide-react';
-import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, parseLocalDateTime, getStartOfWeek, getWeekNumber } from '../utils/dateUtils';
+import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
 import { PositionBufferManager } from '../components/PositionBufferManager';
 import type { PlayerData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -291,19 +291,12 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     }
   };
 
-
-  const isPastEvent = (ev: { date: string; dateEnd?: string; startTime?: string; endTime?: string }): boolean => {
-    if (!ev || !ev.date) return false;
-    const dStr = ev.dateEnd || ev.date;
-    const tStr = ev.endTime || ev.startTime || '23:59';
-    return parseLocalDateTime(dStr, tStr).getTime() < Date.now();
-  };
-
   const getPlayerAttendance = (playerId: string) => {
     const today = new Date();
     const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const currentSeason = getSeasonFromDate(todayStr);
     return data.events.reduce((count, ev) => {
+      if (ev.is_canceled === 1) return count;
       if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
         return count + 1;
       }
@@ -317,8 +310,9 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     const currentSeason = getSeasonFromDate(todayStr);
     
     return data.events.reduce((totalMins, ev) => {
+      if (ev.is_canceled === 1) return totalMins;
       if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
-        const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+        const totalMinsEvent = getEventTotalMinutes(ev);
         const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
         let baseSportMins = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMinsEvent;
         if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
@@ -345,8 +339,9 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     const currentSeason = getSeasonFromDate(todayStr);
     
     return data.events.reduce((totalMins, ev) => {
+      if (ev.is_canceled === 1) return totalMins;
       if (isPastEvent(ev) && getSeasonFromDate(ev.date) === currentSeason && ev.joueursPresents?.includes(playerId)) {
-        const totalMinsEvent = getDurationMinutes(ev.startTime, ev.endTime);
+        const totalMinsEvent = getEventTotalMinutes(ev);
         const departureTime = ev.departAnticipe?.[playerId];
         const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
         const lateMins = ev.retard?.[playerId] || 0;
@@ -509,7 +504,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     }
 
     data.events.forEach(ev => {
-      if (!ev.date || !isPastEvent(ev)) return;
+      if (!ev.date || !isPastEvent(ev) || ev.is_canceled === 1) return;
 
       const visibility = ev.visibilityType || 'club';
       const isClubEvent = (ev.scope === 'club' || !ev.scope) && (visibility === 'club');
@@ -537,7 +532,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
         const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
 
         // Calculate total mins
-        const totalMins = getDurationMinutes(ev.startTime, ev.endTime);
+        const totalMins = getEventTotalMinutes(ev);
         const retardMins = ev.retard?.[activePlayer.id] || 0;
         const totalAbsenceMins = missedMins + retardMins;
 
@@ -1049,7 +1044,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
 
             const recentPassedEvents = data.events
               .filter(ev => {
-                if (!ev.date || !isPastEvent(ev)) return false;
+                if (!ev.date || !isPastEvent(ev) || ev.is_canceled === 1) return false;
                 const isPresent = ev.joueursPresents?.includes(activePlayer.id);
                 if (!isPresent) return false;
 

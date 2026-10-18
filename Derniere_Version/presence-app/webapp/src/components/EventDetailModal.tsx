@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { MatchModal } from './MatchModal';
-import { getDurationMinutes, formatMinutes, parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../utils/dateUtils';
+import { formatMinutes, parseLocalDateTime, getDaysDuration, formatEventDateRange, getEventTotalMinutes } from '../utils/dateUtils';
 import type { EventData } from '../types';
 import { Search, X, ChevronRight, ChevronDown, Folder, FolderOpen, Calendar } from 'lucide-react';
 import { parseComment, serializeComment } from '../utils/commentUtils';
@@ -105,6 +105,32 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
   const [newGuestLevel, setNewGuestLevel] = useState('1M');
   const [newGuestNote, setNewGuestNote] = useState('');
   const [isCanceledState, setIsCanceledState] = useState<number>(event.is_canceled || 0);
+  const [isSendingReminder, setIsSendingReminder] = useState(false);
+  const [reminderFeedback, setReminderFeedback] = useState<string | null>(null);
+
+  const handleSendRemindNotification = async () => {
+    if (!token) return;
+    setIsSendingReminder(true);
+    setReminderFeedback(null);
+    try {
+      const res = await fetch(`${API_URL}/events/${event.id}/remind-unresponded`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const result = await res.json();
+      if (res.ok) {
+        setReminderFeedback(`✅ ${result.message || 'Relances envoyées avec succès !'}`);
+      } else {
+        setReminderFeedback(`⚠️ ${result.error || "Impossible d'envoyer les relances."}`);
+      }
+    } catch (err: any) {
+      setReminderFeedback(`❌ Erreur : ${err.message}`);
+    } finally {
+      setIsSendingReminder(false);
+    }
+  };
 
   const parsedComment = parseComment(event.commentaire);
   const [commentaireText, setCommentaireText] = useState<string>(parsedComment.text);
@@ -518,7 +544,10 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
     const saved = localStorage.getItem('presence_nbTrainingTeams');
     return saved ? parseInt(saved, 10) : 2;
   });
-  const [earlyDepartureTreatment, setEarlyDepartureTreatment] = useState<'normal' | 'exclude' | 'balance'>('balance');
+  const [earlyDepartureTreatment, setEarlyDepartureTreatment] = useState<'normal' | 'exclude' | 'balance'>(() => {
+    const saved = localStorage.getItem('presence_earlyDepartureTreatment');
+    return (saved === 'normal' || saved === 'exclude' || saved === 'balance') ? (saved as 'normal' | 'exclude' | 'balance') : 'balance';
+  });
 
   // Signature des paramètres de la dernière génération. Si on regarde ce bouton
   // deux fois de suite sans avoir rien touché, c'est que l'utilisateur redemande
@@ -621,8 +650,16 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
 
   const shortNamesMap = getPlayerShortNamesMap(data.players);
 
+  // Un départ est considéré "anticipé" seulement si l'heure est STRICTEMENT avant la fin de l'entraînement.
+  const isActuallyEarlyDeparture = (departTime: string | undefined): boolean => {
+    if (!departTime || !event.endTime) return false;
+    return departTime < event.endTime;
+  };
+
   const unassignedPlayers = trainingTeams.length > 0 
-    ? [...joueursPresents.filter(pid => !joueursNonJoueurs.includes(pid)), ...guestPlayers.map(g => g.id)].filter(pid => !trainingTeams.some(group => group.includes(pid)))
+    ? [...joueursPresents.filter(pid => !joueursNonJoueurs.includes(pid)), ...guestPlayers.map(g => g.id)]
+        .filter(pid => !trainingTeams.some(group => group.includes(pid)))
+        .filter(pid => earlyDepartureTreatment !== 'exclude' || !isActuallyEarlyDeparture(departAnticipes[pid]))
     : [];
 
   const absentAssignedPlayers = trainingTeams.length > 0
@@ -1027,14 +1064,16 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
   const eventMatchs = data.matchs.filter(m => m.event_id === event.id);
 
   // Calculer la durée sportive et le temps d'investissement personnel
-  const totalDuration = getDurationMinutes(event.startTime, event.endTime);
+  const totalDuration = getEventTotalMinutes(event);
   const isMatchBased = event.type === 'Tournois' || event.type === 'championnat';
   
-  const sportDuration = isMatchBased
-    ? eventMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0)
-    : (event.effortDuration !== undefined && event.effortDuration !== null ? event.effortDuration : totalDuration);
+  const sportDuration = event.effortDuration !== undefined && event.effortDuration !== null
+    ? event.effortDuration
+    : (isMatchBased
+        ? eventMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0)
+        : totalDuration);
 
-  const personalDuration = isMatchBased ? Math.max(0, totalDuration - sportDuration) : 0;
+  const personalDuration = totalDuration;
 
   const handleOpenAddMatch = () => {
     setSelectedMatchId(null);
@@ -1048,12 +1087,6 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
 
   // Génération d'équipes d'entraînement
   const isTrainingEvent = event.allowTeamGeneration !== false;
-
-  // Un départ est considéré "anticipé" seulement si l'heure est STRICTEMENT avant la fin de l'entraînement.
-  const isActuallyEarlyDeparture = (departTime: string | undefined): boolean => {
-    if (!departTime || !event.endTime) return false;
-    return departTime < event.endTime;
-  };
 
   // --- Notes de niveau /20 ---------------------------------------------------
   // Les notes elles-memes ne transitent plus par le client (secretes, meme pour
@@ -1316,11 +1349,14 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
 
         const getCandidates = (role: string): string[] => {
           const candidates: string[] = [];
+          const seen = new Set<string>();
           for (let rank = 0; rank < 4; rank++) {
             let atRank = available.filter(pid => {
+              if (seen.has(pid)) return false;
               const pPositions = getPlayerRankedPositions(pid);
               return pPositions[rank] === role;
             });
+            atRank.forEach(pid => seen.add(pid));
             // Pour les Pivots de repli (rank > 0), donner la priorité naturelle aux arrières (ligne arrière) qui n'ont pas eu la place Ar
             if (role === 'P' && rank > 0) {
               const fromAr = atRank.filter(pid => getPlayerRankedPositions(pid)[0] === 'Ar');
@@ -1330,12 +1366,13 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
               candidates.push(...shuffleArray(atRank));
             }
           }
-          return candidates;
+          return Array.from(new Set(candidates));
         };
 
         // 1. Arrières
         const arCandidates = getCandidates('Ar');
         for (const pid of arCandidates) {
+          if (!available.includes(pid)) continue;
           const playerClub = getPlayerClubTeam(pid);
           const eligibleTeams = assigned
             .map((t, idx) => ({ t, idx }))
@@ -1359,6 +1396,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
         // 2. Avants-centres
         const avcCandidates = getCandidates('Avc');
         for (const pid of avcCandidates) {
+          if (!available.includes(pid)) continue;
           const playerClub = getPlayerClubTeam(pid);
           let bestTeamIdx = assigned.findIndex((t, idx) => {
             if (t.Avc.length >= quotas[idx].Avc) return false;
@@ -1379,6 +1417,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
         // 3. Pivots
         const pCandidates = getCandidates('P');
         for (const pid of pCandidates) {
+          if (!available.includes(pid)) continue;
           const playerClub = getPlayerClubTeam(pid);
           const eligibleTeams = assigned
             .map((t, idx) => ({ t, idx }))
@@ -1403,15 +1442,17 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
 
         // 4. Ailiers
         const aCandidates = getCandidates('A');
-        const allRemaining = [...aCandidates, ...available.filter(id => !aCandidates.includes(id))];
+        const allRemaining = Array.from(new Set([...aCandidates, ...available]));
 
         for (const pid of allRemaining) {
+          if (!available.includes(pid)) continue;
           const playerClub = getPlayerClubTeam(pid);
           const eligibleTeams = assigned
             .map((t, idx) => ({ t, idx }))
             .filter(({ t, idx }) => t.all.length < targetSizes[idx]);
 
           const targetList = eligibleTeams.length > 0 ? eligibleTeams : assigned.map((t, idx) => ({ t, idx }));
+          if (targetList.length === 0) continue;
           targetList.sort((a, b) => {
             if (a.t.all.length !== b.t.all.length) return a.t.all.length - b.t.all.length;
             const sameClubA = a.t.all.filter(id => getPlayerClubTeam(id) === playerClub).length;
@@ -1424,6 +1465,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
           assigned[chosenIdx].all.push(pid);
           const aCount = assigned[chosenIdx].A.length;
           positions[pid] = aCount % 2 === 1 ? 'Ag' : 'Ad';
+          available = available.filter(id => id !== pid);
         }
 
         return { assigned, positions };
@@ -1648,7 +1690,14 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
   };
 
   return (
-    <div className="modal" style={{ display: 'flex' }} onClick={() => setSelectedSwapPlayerId(null)}>
+    <div 
+      className="modal" 
+      style={{ display: 'flex' }} 
+      onClick={(e) => {
+        e.stopPropagation();
+        setSelectedSwapPlayerId(null);
+      }}
+    >
       <style>{`
         @keyframes jiggle {
           0% { transform: rotate(-1.5deg) translate(-0.5px, -0.5px); }
@@ -1676,11 +1725,18 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
           background: var(--hover-bg) !important;
         }
       `}</style>
-      <div className="modal-backdrop" onClick={handleCloseModal}></div>
+      <div 
+        className="modal-backdrop" 
+        onClick={(e) => {
+          e.stopPropagation();
+          handleCloseModal();
+        }}
+      ></div>
       <div 
         className="modal-content" 
         style={{ width: 'min(98vw, 1000px)', maxHeight: '92vh' }}
-        onClick={() => {
+        onClick={(e) => {
+          e.stopPropagation();
           // Cliquer sur le fond de la modale réinitialise la sélection d'échange,
           // sauf si on clique sur un joueur d'entraînement (où stopPropagation est géré).
           setSelectedSwapPlayerId(null);
@@ -1791,10 +1847,10 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
               </span>
             </div>
           )}
-          <div>⏱️ Durée par journée : <b>{formatMinutes(totalDuration)}</b></div>
-          <div>🏋️ Temps de sport : <b>{formatMinutes(sportDuration)}</b></div>
-          {isMatchBased && (
-            <div>🚗 Temps personnel (trajet, attente...) : <b>{formatMinutes(personalDuration)}</b></div>
+          <div>⏱️ Durée totale : <b>{formatMinutes(totalDuration)}</b></div>
+          <div>🏋️ Temps d'effort : <b>{formatMinutes(sportDuration)}</b></div>
+          {(isMatchBased || sportDuration !== totalDuration) && (
+            <div>🚗 Investissement perso : <b>{formatMinutes(personalDuration)}</b></div>
           )}
         </div>
 
@@ -2009,6 +2065,52 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
           )}
           {/* Section Présence avec sélection par équipes (Tree View / Style Finder) */}
           <div style={{ marginBottom: '20px', position: 'relative' }}>
+            {user?.role === 'admin' && isFuture && !isCanceledState && (
+              <div style={{
+                marginBottom: '14px',
+                padding: '12px 16px',
+                background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(99, 102, 241, 0.08) 100%)',
+                border: '1px solid rgba(59, 130, 246, 0.25)',
+                borderRadius: '12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleSendRemindNotification}
+                    disabled={isSendingReminder}
+                    style={{
+                      background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '8px 14px',
+                      fontWeight: 600,
+                      fontSize: '0.88rem',
+                      cursor: isSendingReminder ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    <span>📲🔔</span>
+                    <span>{isSendingReminder ? 'Envoi des relances...' : 'Relancer les personnes sans réponse'}</span>
+                  </button>
+                  {reminderFeedback && (
+                    <span style={{ fontSize: '0.84rem', fontWeight: 500, color: reminderFeedback.startsWith('✅') ? '#4ade80' : '#f87171' }}>
+                      {reminderFeedback}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontStyle: 'italic', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
+                  relancer uniquement les personnes qui sont convié et qui n'ont pas répondu avec une notification push. (encore faut il qu'ils aient autorisé les notifications).
+                </div>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h4 style={{ color: 'var(--text-primary)', fontSize: '1.05rem', margin: 0 }}>
                 👥 Équipes & Joueurs présents :
@@ -2067,9 +2169,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                     <div
                       onClick={() => {
                         setExpandedTeamIds(prev => 
-                          prev.includes(team.id_equipe)
-                            ? prev.filter(id => id !== team.id_equipe)
-                            : [...prev, team.id_equipe]
+                          prev.includes(team.id_equipe) ? [] : [team.id_equipe]
                         );
                       }}
                       style={{
@@ -2316,9 +2416,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                     <div
                       onClick={() => {
                         setExpandedTeamIds(prev => 
-                          prev.includes('unassigned')
-                            ? prev.filter(id => id !== 'unassigned')
-                            : [...prev, 'unassigned']
+                          prev.includes('unassigned') ? [] : ['unassigned']
                         );
                       }}
                       style={{
@@ -2841,7 +2939,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
                     <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Départs anticipés :</label>
                     <select
                       value={earlyDepartureTreatment}
-                      onChange={(e) => setEarlyDepartureTreatment(e.target.value as any)}
+                      onChange={(e) => {
+                        const val = e.target.value as 'normal' | 'exclude' | 'balance';
+                        setEarlyDepartureTreatment(val);
+                        localStorage.setItem('presence_earlyDepartureTreatment', val);
+                      }}
                       style={{
                         padding: '4px 8px',
                         borderRadius: '6px',

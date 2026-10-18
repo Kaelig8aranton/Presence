@@ -255,6 +255,45 @@ const broadcastOnlineUsers = () => {
     users: onlineUsers,
     anonymousCount
   });
+
+  recordConnectionMetric();
+};
+
+let lastRecordedCount = -1;
+let lastRecordedTime = 0;
+
+const recordConnectionMetric = async (force = false) => {
+  try {
+    const usersMap = new Map();
+    let anonymousCount = 0;
+
+    sseClients.forEach(client => {
+      if (client.userInfo) {
+        if (!usersMap.has(client.userInfo.id)) {
+          usersMap.set(client.userInfo.id, client.userInfo);
+        }
+      } else {
+        anonymousCount++;
+      }
+    });
+
+    const authenticatedCount = usersMap.size;
+    const totalCount = Math.max(1, authenticatedCount + anonymousCount);
+    const now = Date.now();
+
+    // Enregistrer si le nombre a changé ou si 5 minutes se sont écoulées
+    if (force || totalCount !== lastRecordedCount || (now - lastRecordedTime) >= 5 * 60 * 1000) {
+      lastRecordedCount = totalCount;
+      lastRecordedTime = now;
+      const db = await getDb();
+      await db.run(
+        'INSERT INTO connection_metrics (timestamp, total_online, authenticated_count, anonymous_count) VALUES (?, ?, ?, ?)',
+        [new Date().toISOString(), totalCount, authenticatedCount, anonymousCount]
+      );
+    }
+  } catch (err) {
+    // Ignorer silencieusement si la table n'est pas encore prête
+  }
 };
 
 initDb().then(async () => {
@@ -285,10 +324,12 @@ cron.schedule('0 * * * *', () => {
   performBackup();
 });
 
-// Purge quotidienne des vieux logs d'audit (19/07/2026, idee de Lucas) : la table
-// audit_logs grossissait indefiniment, sans aucune limite. Conserve 1 an
-// d'historique (coherent avec la retention maximale deja appliquee aux
-// sauvegardes dans backup.js), purge le reste chaque nuit a 3h.
+// Enregistrement périodique régulier de la métrique de connexion (toutes les 5 minutes)
+cron.schedule('*/5 * * * *', () => {
+  recordConnectionMetric(true);
+});
+
+// Purge quotidienne des vieux logs d'audit et métriques de connexion (> 90 jours)
 cron.schedule('0 3 * * *', async () => {
   try {
     const db = await getDb();
@@ -296,8 +337,12 @@ cron.schedule('0 3 * * *', async () => {
     if (result.changes > 0) {
       console.log(`[Cron] Purge audit_logs : ${result.changes} entree(s) de plus d'un an supprimee(s).`);
     }
+    const metricsResult = await db.run("DELETE FROM connection_metrics WHERE timestamp < datetime('now', '-90 days')");
+    if (metricsResult.changes > 0) {
+      console.log(`[Cron] Purge connection_metrics : ${metricsResult.changes} ancienne(s) mesure(s) supprimee(s).`);
+    }
   } catch (error) {
-    console.error('[Cron] Erreur lors de la purge des audit_logs:', error);
+    console.error('[Cron] Erreur lors de la purge quotidienne:', error);
   }
 });
 
@@ -1452,6 +1497,264 @@ app.post('/api/notifications/test', authenticateToken, async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Self-service: Delete own account and personal data (GDPR / autonomous)
+app.delete('/api/users/me', authenticateToken, async (req, res) => {
+  try {
+    const db = await getDb();
+    const userId = req.user.id;
+    const user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
+    if (!user) {
+      return res.status(404).json({ error: 'Utilisateur non trouvé' });
+    }
+
+    // Protection : empêcher la suppression de l'unique compte administrateur restant
+    if (user.role === 'admin') {
+      const adminCount = await db.get("SELECT COUNT(*) as count FROM users WHERE role = 'admin'");
+      if (adminCount && adminCount.count <= 1) {
+        return res.status(400).json({ error: "Impossible de supprimer l'unique compte administrateur du système." });
+      }
+    }
+
+    // 1. Supprimer les abonnements push
+    await db.run('DELETE FROM push_subscriptions WHERE user_id = ?', [userId]);
+
+    // 2. Supprimer les tokens de connexion
+    await db.run('DELETE FROM login_tokens WHERE user_id = ?', [userId]);
+
+    // 3. Purger les données personnelles sur la fiche joueur liée (email, téléphone, notes)
+    if (user.player_id) {
+      await db.run(`
+        UPDATE players 
+        SET email = NULL, phone = NULL, notes = NULL 
+        WHERE id = ?
+      `, [user.player_id]);
+    }
+
+    // 4. Supprimer le compte utilisateur
+    await db.run('DELETE FROM users WHERE id = ?', [userId]);
+
+    // 5. Journaliser l'audit
+    await logAudit(db, userId, user.username, 'DELETE', 'users', userId, JSON.stringify({ username: user.username }), null);
+
+    res.json({ success: true, message: 'Votre compte et vos données personnelles ont été supprimés avec succès.' });
+  } catch (err) {
+    console.error('Erreur lors de la suppression du compte:', err);
+    res.status(500).json({ error: 'Erreur serveur lors de la suppression du compte.' });
+  }
+});
+
+// Admin: Relancer par notification push uniquement les personnes conviées avec statut "jsp encore"
+app.post('/api/events/:id/remind-unresponded', authenticateToken, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const db = await getDb();
+    const event = await db.get('SELECT * FROM events WHERE id = ? AND is_deleted = 0', [id]);
+    if (!event) {
+      return res.status(404).json({ error: 'Événement non trouvé' });
+    }
+
+    // 1. Identifier les joueurs conviés
+    const rawInvitedStr = event.id_equipe_convie || '';
+    const invitedTeamIds = rawInvitedStr
+      ? rawInvitedStr.split(',').map(s => s.trim()).filter(Boolean)
+      : [];
+    const scope = event.scope || 'club';
+    const teamId = event.team_id;
+
+    let targetPlayerIds = [];
+
+    if (scope === 'club' && invitedTeamIds.length === 0) {
+      // Convié à tout le club
+      const allActivePlayers = await db.all('SELECT id FROM players WHERE is_deleted = 0');
+      targetPlayerIds = allActivePlayers.map(p => p.id);
+    } else {
+      const targetTeamSet = new Set(invitedTeamIds);
+      if (teamId) targetTeamSet.add(teamId);
+
+      const teamList = Array.from(targetTeamSet);
+      if (teamList.length > 0) {
+        const placeholders = teamList.map(() => '?').join(',');
+        const playerRows = await db.all(`
+          SELECT DISTINCT player_id FROM (
+            SELECT player_id FROM player_teams WHERE team_id IN (${placeholders})
+            UNION
+            SELECT coach_id AS player_id FROM team_coaches WHERE team_id IN (${placeholders})
+          )
+        `, [...teamList, ...teamList]);
+        targetPlayerIds = playerRows.map(r => r.player_id);
+      }
+    }
+
+    if (targetPlayerIds.length === 0) {
+      return res.json({ success: true, sentCount: 0, unrespondedCount: 0, message: 'Aucun joueur ciblé pour cet événement.' });
+    }
+
+    // 2. Trouver les joueurs ayant déjà répondu (présent, absent, non-joueur)
+    const attendees = await db.all('SELECT player_id, attendance FROM event_attendees WHERE event_id = ?', [id]);
+    const respondedSet = new Set(
+      attendees
+        .filter(a => a.attendance === 'present' || a.attendance === 'absent' || a.attendance === 'not_playing')
+        .map(a => a.player_id)
+    );
+
+    // 3. Filtrer pour obtenir les joueurs sans réponse ("jsp encore" / inconnu / non renseigné)
+    const unrespondedPlayerIds = targetPlayerIds.filter(pid => !respondedSet.has(pid));
+
+    if (unrespondedPlayerIds.length === 0) {
+      return res.json({ success: true, sentCount: 0, unrespondedCount: 0, message: 'Tous les joueurs conviés ont déjà répondu au sondage !' });
+    }
+
+    // 4. Trouver les comptes utilisateurs liés
+    const placeholders = unrespondedPlayerIds.map(() => '?').join(',');
+    const usersToNotify = await db.all(`
+      SELECT DISTINCT u.id, u.player_id, p.first_name, p.last_name
+      FROM users u
+      JOIN players p ON u.player_id = p.id
+      WHERE u.player_id IN (${placeholders})
+    `, unrespondedPlayerIds);
+
+    let sentCount = 0;
+    const eventDateFormatted = event.date ? event.date.split('-').reverse().join('/') : 'prochainement';
+    const eventType = (event.type || 'Événement').replace(/^\u200B/, '');
+    const title = `📲 Relance présence : ${eventType}`;
+    const body = `Tu n'as pas encore répondu au sondage pour le ${eventDateFormatted}. Merci d'indiquer ta présence !`;
+    const url = `/timeline?eventId=${event.id}`;
+
+    for (const u of usersToNotify) {
+      const subs = await db.all('SELECT 1 FROM push_subscriptions WHERE user_id = ?', [u.id]);
+      if (subs.length > 0) {
+        await sendPushNotificationToUser(db, u.id, title, body, url);
+        sentCount++;
+      }
+    }
+
+    res.json({
+      success: true,
+      sentCount,
+      unrespondedCount: unrespondedPlayerIds.length,
+      targetUsersCount: usersToNotify.length,
+      message: `${sentCount} relance(s) push envoyée(s) sur ${unrespondedPlayerIds.length} personne(s) en attente.`
+    });
+  } catch (error) {
+    console.error('Error sending unresponded push reminders:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Admin: Obtenir l'historique et statistiques d'affluence et pics de connexions simultanées
+app.get('/api/admin/connection-metrics', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const db = await getDb();
+    const period = req.query.period || '24h';
+
+    let dateModifier = "-24 hours";
+    if (period === '7d') dateModifier = "-7 days";
+    else if (period === '30d') dateModifier = "-30 days";
+    else if (period === 'all') dateModifier = "-365 days";
+
+    const history = await db.all(`
+      SELECT timestamp, total_online, authenticated_count, anonymous_count
+      FROM connection_metrics
+      WHERE timestamp >= datetime('now', '${dateModifier}')
+      ORDER BY timestamp ASC
+    `);
+
+    // Calcul du nombre de connectés actuels en temps réel
+    const usersMap = new Map();
+    let anonymousCount = 0;
+    sseClients.forEach(client => {
+      if (client.userInfo) {
+        if (!usersMap.has(client.userInfo.id)) usersMap.set(client.userInfo.id, client.userInfo);
+      } else {
+        anonymousCount++;
+      }
+    });
+    const currentOnline = Math.max(1, usersMap.size + anonymousCount);
+
+    // Pic historique absolu enregistré dans la table
+    const allTimeRow = await db.get(`
+      SELECT total_online as max_total, timestamp
+      FROM connection_metrics
+      ORDER BY total_online DESC, timestamp DESC
+      LIMIT 1
+    `);
+
+    let periodMax = currentOnline;
+    let peakTimestamp = new Date().toISOString();
+    let peakDurationMinutes = 5;
+
+    if (history.length > 0) {
+      let highest = 0;
+      let highestTime = history[0].timestamp;
+
+      history.forEach(h => {
+        if (h.total_online > highest) {
+          highest = h.total_online;
+          highestTime = h.timestamp;
+        }
+      });
+
+      periodMax = Math.max(highest, currentOnline);
+      if (highest >= currentOnline) {
+        peakTimestamp = highestTime;
+      }
+
+      // Calcul de la durée du pic : période continue où l'affluence est >= 85% du maximum
+      let maxConsecutiveMs = 0;
+      let currentRunStart = null;
+      let currentRunEnd = null;
+      const threshold = Math.max(1, Math.round(periodMax * 0.85));
+
+      for (let i = 0; i < history.length; i++) {
+        const item = history[i];
+        const itemTime = new Date(item.timestamp).getTime();
+
+        if (item.total_online >= threshold) {
+          if (!currentRunStart) {
+            currentRunStart = itemTime;
+            currentRunEnd = itemTime;
+          } else {
+            currentRunEnd = itemTime;
+          }
+        } else {
+          if (currentRunStart && currentRunEnd) {
+            const runDiff = currentRunEnd - currentRunStart;
+            if (runDiff > maxConsecutiveMs) maxConsecutiveMs = runDiff;
+            currentRunStart = null;
+            currentRunEnd = null;
+          }
+        }
+      }
+      if (currentRunStart && currentRunEnd) {
+        const runDiff = currentRunEnd - currentRunStart;
+        if (runDiff > maxConsecutiveMs) maxConsecutiveMs = runDiff;
+      }
+
+      peakDurationMinutes = Math.max(5, Math.round(maxConsecutiveMs / (60 * 1000)));
+    }
+
+    res.json({
+      period,
+      current_online: currentOnline,
+      current_authenticated: usersMap.size,
+      current_anonymous: anonymousCount,
+      peak: {
+        max_count: periodMax,
+        peak_time: peakTimestamp,
+        peak_duration_minutes: peakDurationMinutes
+      },
+      all_time_peak: {
+        max_count: allTimeRow?.max_total ? Math.max(allTimeRow.max_total, currentOnline) : currentOnline,
+        peak_time: allTimeRow?.timestamp || peakTimestamp
+      },
+      history
+    });
+  } catch (err) {
+    console.error('Error fetching connection metrics:', err);
+    res.status(500).json({ error: err.message });
   }
 });
 

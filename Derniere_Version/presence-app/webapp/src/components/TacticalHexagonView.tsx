@@ -53,22 +53,22 @@ export const TacticalHexagonView: React.FC<Props> = ({
   };
 
   const getPlayerDisplay = (pid: string, idx: number) => {
-    let player = data.players.find((p: any) => p.id === pid);
+    let player = (data?.players || []).find((p: any) => p.id === pid);
     let isGuest = false;
     if (!player) {
-      const guest = guestPlayers.find(g => g.id === pid);
+      const guest = (guestPlayers || []).find((g: any) => g && g.id === pid);
       if (guest) {
         player = { firstName: guest.name, lastName: '(Invité)', postes_souhaites: guest.postes_souhaites };
         isGuest = true;
       }
     }
     if (!player) return null;
-    const departsTime = departAnticipes[pid];
-    const isEarly = isActuallyEarlyDeparture(departsTime);
+    const departsTime = departAnticipes ? departAnticipes[pid] : undefined;
+    const isEarly = isActuallyEarlyDeparture ? isActuallyEarlyDeparture(departsTime) : false;
     
     const isSelected = selectedSwapPlayerId === pid;
     const isSwapping = swappingPlayerIds?.includes(pid);
-    const assignedPos = trainingPositions[pid];
+    const assignedPos = (trainingPositions && trainingPositions[pid]) || 'Unknown';
     const rank = getPlayerPositionRank(player, assignedPos);
     
     let itemClass = "training-player-item";
@@ -77,7 +77,7 @@ export const TacticalHexagonView: React.FC<Props> = ({
 
     return (
       <div 
-        key={pid} 
+        key={`${pid}_${idx}`} 
         className={itemClass}
         onClick={(e) => {
           if (onPlayerClick) {
@@ -86,14 +86,13 @@ export const TacticalHexagonView: React.FC<Props> = ({
           }
         }}
         style={{ 
-          ...( { viewTransitionName: `player-badge-${pid.replace(/[^a-zA-Z0-9_-]/g, '')}` } as React.CSSProperties ),
           display: 'flex', 
           flexDirection: 'column', 
           alignItems: 'center', 
           background: 'rgba(0,0,0,0.6)', 
           padding: '4px 6px', 
           borderRadius: '6px', 
-          border: `1px solid ${color.header}`, 
+          border: `1px solid ${color?.header || '#a5b4fc'}`, 
           backdropFilter: 'blur(4px)',
           marginTop: idx > 0 ? '4px' : '0',
           cursor: onPlayerClick ? 'pointer' : 'default',
@@ -101,7 +100,7 @@ export const TacticalHexagonView: React.FC<Props> = ({
         }}
       >
         <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: '#fff', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'baseline', gap: '2px' }}>
-          <span>{isGuest ? player.firstName : (shortNamesMap[pid] || `${player.firstName} ${player.lastName || ''}`)}</span>
+          <span>{isGuest ? player.firstName : (shortNamesMap?.[pid] || `${player.firstName} ${player.lastName || ''}`)}</span>
           {rank !== null && (
             <sub 
               style={{ 
@@ -127,8 +126,8 @@ export const TacticalHexagonView: React.FC<Props> = ({
     'Unknown': []
   };
 
-  group.forEach(pid => {
-    const pos = trainingPositions[pid] || 'Unknown';
+  (group || []).forEach(pid => {
+    const pos = (trainingPositions && trainingPositions[pid]) || 'Unknown';
     if (playersByPos[pos]) playersByPos[pos].push(pid);
     else playersByPos['Unknown'].push(pid);
   });

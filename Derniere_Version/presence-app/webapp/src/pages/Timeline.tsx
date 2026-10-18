@@ -100,8 +100,11 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   }, [activeTab]);
 
   const handleTap = (e: React.MouseEvent) => {
+    if (selectedEvent || showFormModal) {
+      return;
+    }
     const target = e.target as HTMLElement;
-    if (target.closest('.event-card') || target.closest('button')) {
+    if (target.closest('.modal') || target.closest('.event-card') || target.closest('button') || target.closest('.modal-content')) {
       return;
     }
     
@@ -843,7 +846,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
       )}
 
       {/* Floating View Mode Toggle */}
-      {isActiveView && (
+      {isActiveView && !selectedEvent && !showFormModal && (
         <div style={{ 
           position: 'fixed',
           bottom: '90px',
@@ -918,7 +921,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
       {/* Floating Navigation Tabs */}
       {/* Tab Switcher Removed */}
 
-      {canCreateEvent && (
+      {canCreateEvent && !selectedEvent && !showFormModal && (
         <button 
           className="add-btn" 
           onClick={handleOpenCreate}
