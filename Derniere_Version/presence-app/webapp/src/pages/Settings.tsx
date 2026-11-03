@@ -1517,7 +1517,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
           'joueursNonJoueurs', 'joueursUnknown', 'retard', 'departAnticipe', 
           'bonnet', 'arbitre', 'phone', 'email', 'teams', 'players', 'coaches', 'score', 
           'opponent', 'type', 'videoLink', 'trainingTeams', 'guestPlayers',
-          'visibilityType', 'scope', 'videoCategory', 'effortDuration', 'seriesId',
+          'visibilityType', 'scope', 'videoCategory', 'effortDuration', 'seriesId', 'allowTeamGeneration',
           'id_equipe_convie', 'id_equipe_convié', 'equipes', 'recurrence', 'nb_matchs', 'matchsDurationSum',
           'postes_souhaites', 'postes_competition', 'postes_competition_par_equipe'
         ];
@@ -1769,6 +1769,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
         else if (k === 'scope') label = 'Échelle';
         else if (k === 'videoCategory') label = 'Catégorie vidéo';
         else if (k === 'effortDuration') label = "Durée d'effort";
+        else if (k === 'allowTeamGeneration') label = "Génération d'équipes";
         else if (k === 'seriesId') label = 'Série';
         else if (k === 'id_equipe_convie' || k === 'id_equipe_convié') label = 'Équipe conviée';
         else if (k === 'equipes') label = 'Équipes';

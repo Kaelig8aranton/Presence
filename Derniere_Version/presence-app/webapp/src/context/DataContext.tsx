@@ -718,7 +718,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             team_id: updatedEvent.team_id,
             visibilityType: updatedEvent.visibilityType,
             visibilityUserIds: updatedEvent.visibilityUserIds,
-            effortDuration: updatedEvent.effortDuration
+            effortDuration: updatedEvent.effortDuration,
+            allowTeamGeneration: updatedEvent.allowTeamGeneration
           } : e)
         };
       }
@@ -1150,7 +1151,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         retard: e.retard && typeof e.retard === 'object' ? e.retard : undefined,
         nb_matchs: e.nb_matchs || e.nbMatchs || undefined,
         matchs: Array.isArray(e.matchs) ? e.matchs : [],
-        matchsDurationSum: e.matchsDurationSum || undefined
+        matchsDurationSum: e.matchsDurationSum || undefined,
+        allowTeamGeneration: e.allowTeamGeneration !== undefined ? Boolean(e.allowTeamGeneration) : (e.allow_team_generation !== undefined ? e.allow_team_generation !== 0 : true)
       }));
     };
 

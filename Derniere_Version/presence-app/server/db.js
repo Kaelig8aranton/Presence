@@ -142,7 +142,8 @@ export async function initDb() {
       is_deleted INTEGER NOT NULL DEFAULT 0,
       guest_players TEXT,
       effort_duration INTEGER,
-      teams_locked INTEGER NOT NULL DEFAULT 0
+      teams_locked INTEGER NOT NULL DEFAULT 0,
+      allow_team_generation INTEGER NOT NULL DEFAULT 1
     )
   `);
 
@@ -838,6 +839,19 @@ export async function initDb() {
     if (!hasLieuLink) {
       await database.exec("ALTER TABLE events ADD COLUMN lieu_link TEXT DEFAULT NULL");
       console.log("Migration: Column lieu_link added successfully to events table.");
+    }
+    const hasAllowTeamGeneration = eventsInfo.some(col => col.name === 'allow_team_generation');
+    if (!hasAllowTeamGeneration) {
+      await database.exec("ALTER TABLE events ADD COLUMN allow_team_generation INTEGER NOT NULL DEFAULT 1");
+      await database.exec(`
+        UPDATE events
+        SET allow_team_generation = 0
+        WHERE id IN (
+          SELECT DISTINCT entity_id FROM audit_logs
+          WHERE entity_type = 'event' AND new_value LIKE '%"allowTeamGeneration":false%'
+        )
+      `);
+      console.log("Migration: Column allow_team_generation added successfully to events table.");
     }
   } catch (e) {
     console.error("Migration events table new properties failed:", e);

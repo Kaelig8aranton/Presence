@@ -2006,7 +2006,7 @@ app.post('/api/admin/logs/:id/rollback', authenticateToken, requireAdmin, async 
             categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
             recurrence_end_date = ?, commentaire = ?, video_link = ?, video_category = ?, nb_matchs = ?, matchs_duration_sum = ?,
             scope = ?, team_id = ?, is_canceled = ?, training_teams = ?, guest_players = ?, effort_duration = ?, teams_locked = ?,
-            creator_id = ?, visibility_type = ?, series_id = ?
+            creator_id = ?, visibility_type = ?, series_id = ?, allow_team_generation = ?
         WHERE id = ?
       `, [
         oldValue.date,
@@ -2037,6 +2037,7 @@ app.post('/api/admin/logs/:id/rollback', authenticateToken, requireAdmin, async 
         oldValue.creatorId || oldValue.creator_id || null,
         oldValue.visibilityType || oldValue.visibility_type || 'club',
         oldValue.seriesId || oldValue.series_id || null,
+        oldValue.allowTeamGeneration !== undefined ? (oldValue.allowTeamGeneration === false ? 0 : 1) : (oldValue.allow_team_generation !== undefined ? (oldValue.allow_team_generation === 0 ? 0 : 1) : 1),
         entityId
       ]);
 
@@ -2499,7 +2500,8 @@ app.get('/api/data', optionalAuthenticateToken, async (req, res) => {
         visibilityUserIds: e.visibility_user_ids ? e.visibility_user_ids.split(',') : undefined,
         seriesId: e.series_id || undefined,
         effortDuration: e.effort_duration !== null ? e.effort_duration : undefined,
-        teams_locked: e.teams_locked || 0
+        teams_locked: e.teams_locked || 0,
+        allowTeamGeneration: e.allow_team_generation !== 0 && e.allow_team_generation !== false
       };
       if (e.is_deleted === 1) {
         trashEvents.push(eData);
@@ -3690,9 +3692,9 @@ app.post('/api/events', authenticateToken, async (req, res) => {
         id, date, date_end, start_time, end_time, type, description, categorie, lieu, lieu_link,
         id_equipe_convie, recurrence, recurrence_count, recurrence_end_date, commentaire, 
         video_link, video_category, video_visibility_type, video_team_id, video_user_ids, nb_matchs, matchs_duration_sum, scope, team_id, is_canceled, is_deleted, training_teams,
-        creator_id, visibility_type, visibility_user_ids, series_id, guest_players, effort_duration, teams_locked
+        creator_id, visibility_type, visibility_user_ids, series_id, guest_players, effort_duration, teams_locked, allow_team_generation
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       e.id,
       e.date,
@@ -3726,7 +3728,8 @@ app.post('/api/events', authenticateToken, async (req, res) => {
       e.seriesId || null,
       e.guestPlayers ? JSON.stringify(e.guestPlayers) : null,
       e.effortDuration !== undefined ? e.effortDuration : null,
-      e.teams_locked || 0
+      e.teams_locked || 0,
+      e.allowTeamGeneration === false ? 0 : 1
     ]);
 
     if (e.trainingTeams && Array.isArray(e.trainingTeams)) {
@@ -3905,6 +3908,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       seriesId: oldEvent.series_id || undefined,
       effortDuration: oldEvent.effort_duration || undefined,
       teams_locked: oldEvent.teams_locked || 0,
+      allowTeamGeneration: oldEvent.allow_team_generation !== 0 && oldEvent.allow_team_generation !== false,
       joueursPresents,
       joueursAbsents,
       joueursNonJoueurs,
@@ -3923,7 +3927,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
             categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
             recurrence_end_date = ?, commentaire = ?, video_link = ?, video_category = ?, video_visibility_type = ?, video_team_id = ?, video_user_ids = ?, nb_matchs = ?, matchs_duration_sum = ?,
             scope = ?, team_id = ?, is_canceled = ?, training_teams = ?,
-            creator_id = ?, visibility_type = ?, visibility_user_ids = ?, series_id = ?, guest_players = ?, effort_duration = ?, teams_locked = ?
+            creator_id = ?, visibility_type = ?, visibility_user_ids = ?, series_id = ?, guest_players = ?, effort_duration = ?, teams_locked = ?, allow_team_generation = ?
         WHERE id = ?
       `, [
       e.date,
@@ -3958,6 +3962,9 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       e.guestPlayers ? JSON.stringify(e.guestPlayers) : null,
       e.effortDuration !== undefined ? e.effortDuration : null,
       e.teams_locked || 0,
+      e.allowTeamGeneration !== undefined
+        ? (e.allowTeamGeneration === false ? 0 : 1)
+        : (oldEvent && oldEvent.allow_team_generation !== undefined ? oldEvent.allow_team_generation : 1),
       id
     ]);
 
@@ -3986,7 +3993,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
         SET start_time = ?, end_time = ?, type = ?, description = ?, 
             categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?,
             scope = ?, team_id = ?,
-            visibility_type = ?, visibility_user_ids = ?, effort_duration = ?
+            visibility_type = ?, visibility_user_ids = ?, effort_duration = ?, allow_team_generation = ?
         WHERE series_id = ?
       `, [
         e.startTime,
@@ -4002,6 +4009,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
         e.visibilityType || 'club',
         e.visibilityUserIds && e.visibilityUserIds.length > 0 ? e.visibilityUserIds.join(',') : null,
         e.effortDuration !== undefined ? e.effortDuration : null,
+        e.allowTeamGeneration === false ? 0 : 1,
         e.seriesId
       ]);
     }
