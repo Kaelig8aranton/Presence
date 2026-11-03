@@ -51,6 +51,7 @@ export interface EventData {
   description?: string; // optionnel, pour rétrocompatibilité
   categorie?: string; // optionnel, pour rétrocompatibilité / niveau de championnat
   lieu?: string;
+  lieuLink?: string; // Lien de localisation (ex: Google Maps)
   id_equipe_convié?: string; // ID de l'équipe conviée
   equipes?: string[]; // optionnel, pour rétrocompatibilité
   recurrence: string;

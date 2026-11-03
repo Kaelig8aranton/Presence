@@ -12,7 +12,7 @@ import { parseLocalDateTime, getDaysDuration, formatEventDateRange } from '../ut
 interface EventCardProps {
   event: EventData;
   onClick?: () => void;
-  viewMode?: 'detailed' | 'compact' | 'comments';
+  viewMode?: 'detailed' | 'compact' | 'comments' | 'no-series';
 }
 
 export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode = 'detailed' }) => {
@@ -185,6 +185,50 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
 
   const daysCount = getDaysDuration(event.date, event.dateEnd);
   const dateRangeFormatted = formatEventDateRange(event.date, event.dateEnd);
+
+  const locationUrl = (() => {
+    const raw = event.lieuLink?.trim();
+    if (!raw) return undefined;
+    return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  })();
+
+  const renderLocation = (fontSize?: string) => {
+    if (!event.lieu && !locationUrl) return null;
+    const label = event.lieu || 'Localisation';
+    if (locationUrl) {
+      return (
+        <a
+          href={locationUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          title="Ouvrir la localisation (Google Maps)"
+          style={{
+            color: '#60a5fa',
+            fontWeight: '500',
+            fontSize: fontSize || undefined,
+            textDecoration: isCanceled ? 'line-through' : 'underline',
+            textUnderlineOffset: '3px',
+            cursor: 'pointer'
+          }}
+        >
+          📍 {label}
+        </a>
+      );
+    }
+    return (
+      <span
+        style={{
+          color: 'var(--text-secondary)',
+          fontWeight: '500',
+          fontSize: fontSize || undefined,
+          textDecoration: isCanceled ? 'line-through' : 'none'
+        }}
+      >
+        📍 {label}
+      </span>
+    );
+  };
 
   const [showAbsentSeriesModal, setShowAbsentSeriesModal] = useState(false);
   const absentTimerRef = useRef<any>(null);
@@ -512,11 +556,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               )}
             </span>
 
-            {event.lieu && (
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: '500', textDecoration: isCanceled ? 'line-through' : 'none' }}>
-                📍 {event.lieu}
-              </span>
-            )}
+            {renderLocation('0.85rem')}
           </div>
 
           <span className="badge" style={{ 
@@ -668,11 +708,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               </span>
             )}
           </span>
-          {event.lieu && (
-            <span style={{ color: 'var(--text-secondary)', textDecoration: isCanceled ? 'line-through' : 'none', fontSize: '0.8rem' }}>
-              📍 {event.lieu}
-            </span>
-          )}
+          {renderLocation('0.8rem')}
           {isCanceled && (
             <span style={{ 
               fontSize: '0.7rem', fontWeight: 'bold', background: 'rgba(239, 68, 68, 0.2)', 
@@ -886,11 +922,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               </span>
             )}
           </h3>
-          {event.lieu && (
-            <span style={{ color: 'var(--text-secondary)', fontWeight: '500', textDecoration: isCanceled ? 'line-through' : 'none' }}>
-              📍 {event.lieu}
-            </span>
-          )}
+          {renderLocation()}
           {isCanceled && (
             <span style={{ 
               fontSize: '0.75rem', fontWeight: 'bold', background: '#ef4444', 

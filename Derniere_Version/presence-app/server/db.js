@@ -126,6 +126,7 @@ export async function initDb() {
       description TEXT,
       categorie TEXT,
       lieu TEXT,
+      lieu_link TEXT,
       id_equipe_convie TEXT,
       recurrence TEXT NOT NULL DEFAULT 'none',
       recurrence_count TEXT,
@@ -832,6 +833,11 @@ export async function initDb() {
     if (!hasVideoUserIds) {
       await database.exec("ALTER TABLE events ADD COLUMN video_user_ids TEXT DEFAULT NULL");
       console.log("Migration: Column video_user_ids added successfully to events table.");
+    }
+    const hasLieuLink = eventsInfo.some(col => col.name === 'lieu_link');
+    if (!hasLieuLink) {
+      await database.exec("ALTER TABLE events ADD COLUMN lieu_link TEXT DEFAULT NULL");
+      console.log("Migration: Column lieu_link added successfully to events table.");
     }
   } catch (e) {
     console.error("Migration events table new properties failed:", e);

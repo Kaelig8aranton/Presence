@@ -9,7 +9,8 @@ import type { EventData } from '../types';
 import { 
   Shield, History, Users, LogOut, KeyRound, Brain,
   ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
-  Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity
+  Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity,
+  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff
 } from 'lucide-react';
 import { ServerTrafficSection } from '../components/ServerTrafficSection';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -501,10 +502,16 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   // Audit log states
   const [logsList, setLogsList] = useState<any[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
+  const [logUserFilter, setLogUserFilter] = useState<string>('');
+  const [logTargetPlayerFilter, setLogTargetPlayerFilter] = useState<string>('');
+  const [logOnlyThirdParty, setLogOnlyThirdParty] = useState<boolean>(false);
+  const [logSortOrder, setLogSortOrder] = useState<'desc' | 'asc'>('desc');
 
   // Edit user password states
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editPassword, setEditPassword] = useState('');
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
 
   // Own profile & password change states
   const [ownUsername, setOwnUsername] = useState('');
@@ -519,6 +526,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   const [ownPostesSouhaites, setOwnPostesSouhaites] = useState<string[]>([]);
   const [ownNewPassword, setOwnNewPassword] = useState('');
   const [ownConfirmPassword, setOwnConfirmPassword] = useState('');
+  const [showOwnPassword, setShowOwnPassword] = useState(false);
   const [ownProfileMsg, setOwnProfileMsg] = useState({ text: '', type: '' });
 
   useEffect(() => {
@@ -784,11 +792,91 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
     }
   };
 
-  const fetchLogs = async () => {
+  // Helper: extraire les identifiants des joueurs dont la présence a été modifiée par un log
+  const getLogTargetPlayerIds = (log: any): string[] => {
+    if (!log) return [];
+    const pids = new Set<string>();
+    try {
+      const oldVal = log.old_value ? (typeof log.old_value === 'string' ? JSON.parse(log.old_value) : log.old_value) : null;
+      const newVal = log.new_value ? (typeof log.new_value === 'string' ? JSON.parse(log.new_value) : log.new_value) : null;
+
+      if (log.action === 'UPDATE_RSVP') {
+        if (newVal?.playerId) pids.add(String(newVal.playerId));
+        if (oldVal?.playerId) pids.add(String(oldVal.playerId));
+      } else if (log.action === 'ROLLBACK') {
+        if (newVal?.playerId) pids.add(String(newVal.playerId));
+        if (oldVal?.playerId) pids.add(String(oldVal.playerId));
+        if (oldVal?.rolled_back_log) {
+          const rb = oldVal.rolled_back_log;
+          if (rb.action === 'UPDATE_RSVP') {
+            const rbOld = rb.old_value ? (typeof rb.old_value === 'string' ? JSON.parse(rb.old_value) : rb.old_value) : null;
+            const rbNew = rb.new_value ? (typeof rb.new_value === 'string' ? JSON.parse(rb.new_value) : rb.new_value) : null;
+            if (rbNew?.playerId) pids.add(String(rbNew.playerId));
+            if (rbOld?.playerId) pids.add(String(rbOld.playerId));
+          }
+        }
+      } else if (log.entity_type === 'event' && log.action === 'UPDATE' && (oldVal || newVal)) {
+        const oldPres = new Set<string>(Array.isArray(oldVal?.joueursPresents) ? oldVal.joueursPresents.map(String) : []);
+        const newPres = new Set<string>(Array.isArray(newVal?.joueursPresents) ? newVal.joueursPresents.map(String) : []);
+        const oldAbs = new Set<string>(Array.isArray(oldVal?.joueursAbsents) ? oldVal.joueursAbsents.map(String) : []);
+        const newAbs = new Set<string>(Array.isArray(newVal?.joueursAbsents) ? newVal.joueursAbsents.map(String) : []);
+        const oldNJ = new Set<string>(Array.isArray(oldVal?.joueursNonJoueurs) ? oldVal.joueursNonJoueurs.map(String) : []);
+        const newNJ = new Set<string>(Array.isArray(newVal?.joueursNonJoueurs) ? newVal.joueursNonJoueurs.map(String) : []);
+
+        for (const id of oldPres) if (!newPres.has(id)) pids.add(id);
+        for (const id of newPres) if (!oldPres.has(id)) pids.add(id);
+        for (const id of oldAbs) if (!newAbs.has(id)) pids.add(id);
+        for (const id of newAbs) if (!oldAbs.has(id)) pids.add(id);
+        for (const id of oldNJ) if (!newNJ.has(id)) pids.add(id);
+        for (const id of newNJ) if (!oldNJ.has(id)) pids.add(id);
+
+        const allRetardKeys = new Set([...Object.keys(oldVal?.retard || {}), ...Object.keys(newVal?.retard || {})]);
+        for (const id of allRetardKeys) {
+          if ((oldVal?.retard?.[id] || 0) !== (newVal?.retard?.[id] || 0)) pids.add(String(id));
+        }
+        const allDepartKeys = new Set([...Object.keys(oldVal?.departAnticipe || {}), ...Object.keys(newVal?.departAnticipe || {})]);
+        for (const id of allDepartKeys) {
+          if ((oldVal?.departAnticipe?.[id] || '') !== (newVal?.departAnticipe?.[id] || '')) pids.add(String(id));
+        }
+      }
+    } catch (e) {}
+    return Array.from(pids);
+  };
+
+  // Helper: vérifier si une modification de présence a été faite par un tiers (A a modifié B)
+  const isLogThirdPartyModification = (log: any): boolean => {
+    const pids = getLogTargetPlayerIds(log);
+    if (pids.length === 0) return false;
+    const authorUser = usersList.find((u: any) => u.username === log.username || u.id === log.user_id);
+    const authorPlayerId = authorUser?.player_id;
+    return pids.some(pid => !authorPlayerId || String(authorPlayerId) !== pid);
+  };
+
+  const fetchLogs = async (
+    userToFilter?: string,
+    playerToFilter?: string,
+    thirdParty?: boolean,
+    sort?: 'desc' | 'asc'
+  ) => {
     if (!token) return;
     setLogsLoading(true);
     try {
-      const res = await fetch(`${API_URL}/admin/logs`, {
+      const targetUser = userToFilter !== undefined ? userToFilter : logUserFilter;
+      const targetPlayer = playerToFilter !== undefined ? playerToFilter : logTargetPlayerFilter;
+      const isThirdParty = thirdParty !== undefined ? thirdParty : logOnlyThirdParty;
+      const currentSort = sort !== undefined ? sort : logSortOrder;
+
+      const params = new URLSearchParams();
+      if (targetUser) params.set('username', targetUser);
+      if (targetPlayer) params.set('targetPlayerId', targetPlayer);
+      if (isThirdParty) params.set('onlyThirdParty', 'true');
+      if (currentSort) params.set('sort', currentSort);
+
+      const queryString = params.toString();
+      const url = queryString 
+        ? `${API_URL}/admin/logs?${queryString}` 
+        : `${API_URL}/admin/logs`;
+      const res = await fetch(url, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -801,6 +889,157 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
       setLogsLoading(false);
     }
   };
+
+  const handleUserFilterChange = (selectedUser: string) => {
+    setLogUserFilter(selectedUser);
+    fetchLogs(selectedUser, logTargetPlayerFilter, logOnlyThirdParty, logSortOrder);
+  };
+
+  const handleTargetPlayerFilterChange = (selectedPlayer: string) => {
+    setLogTargetPlayerFilter(selectedPlayer);
+    fetchLogs(logUserFilter, selectedPlayer, logOnlyThirdParty, logSortOrder);
+  };
+
+  const handleOnlyThirdPartyChange = (thirdParty: boolean) => {
+    setLogOnlyThirdParty(thirdParty);
+    fetchLogs(logUserFilter, logTargetPlayerFilter, thirdParty, logSortOrder);
+  };
+
+  const handleSortOrderChange = (sort: 'desc' | 'asc') => {
+    setLogSortOrder(sort);
+    fetchLogs(logUserFilter, logTargetPlayerFilter, logOnlyThirdParty, sort);
+  };
+
+  const handleResetFilters = () => {
+    setLogUserFilter('');
+    setLogTargetPlayerFilter('');
+    setLogOnlyThirdParty(false);
+    setLogSortOrder('desc');
+    fetchLogs('', '', false, 'desc');
+  };
+
+  // Liste des utilisateurs disponibles pour le filtre des logs (auteurs)
+  const availableLogUsers = useMemo(() => {
+    const userMap = new Map<string, { username: string; count: number; displayName: string }>();
+    
+    // D'abord compter les logs déjà présents
+    logsList.forEach(log => {
+      const name = log.username || 'Inconnu';
+      const existing = userMap.get(name);
+      if (existing) {
+        existing.count++;
+      } else {
+        userMap.set(name, { username: name, count: 1, displayName: name });
+      }
+    });
+
+    // Compléter avec usersList pour afficher prénom/nom si le compte est lié à un joueur
+    usersList.forEach((u: any) => {
+      if (u.username) {
+        let displayName = u.username;
+        if (u.player_id) {
+          const p = data.players.find(player => player.id === u.player_id);
+          if (p) {
+            displayName = `${u.username} (${p.firstName} ${p.lastName || ''})`.trim();
+          }
+        }
+        const existing = userMap.get(u.username);
+        if (existing) {
+          existing.displayName = displayName;
+        } else {
+          userMap.set(u.username, { username: u.username, count: 0, displayName });
+        }
+      }
+    });
+
+    return Array.from(userMap.values()).sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.username.localeCompare(b.username);
+    });
+  }, [logsList, usersList, data.players]);
+
+  // Liste des joueurs disponibles pour le filtre des présences ciblées
+  const availableTargetPlayers = useMemo(() => {
+    const countMap = new Map<string, number>();
+    let totalRsvp = 0;
+    let totalThirdParty = 0;
+
+    logsList.forEach(log => {
+      const pids = getLogTargetPlayerIds(log);
+      if (pids.length > 0) {
+        totalRsvp++;
+        if (isLogThirdPartyModification(log)) {
+          totalThirdParty++;
+        }
+        pids.forEach(pid => {
+          countMap.set(pid, (countMap.get(pid) || 0) + 1);
+        });
+      }
+    });
+
+    const withCount: { playerId: string; displayName: string; count: number }[] = [];
+    const withoutCount: { playerId: string; displayName: string; count: number }[] = [];
+
+    data.players.forEach(p => {
+      const pid = String(p.id);
+      const count = countMap.get(pid) || 0;
+      const displayName = shortNamesMap[pid] || `${p.firstName} ${p.lastName || ''}`.trim();
+      const item = { playerId: pid, displayName, count };
+      if (count > 0) withCount.push(item);
+      else withoutCount.push(item);
+    });
+
+    countMap.forEach((count, pid) => {
+      if (!data.players.some(p => String(p.id) === pid)) {
+        withCount.push({
+          playerId: pid,
+          displayName: shortNamesMap[pid] || `Joueur #${pid}`,
+          count
+        });
+      }
+    });
+
+    withCount.sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.displayName.localeCompare(b.displayName);
+    });
+
+    withoutCount.sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+    return {
+      withCount,
+      withoutCount,
+      totalRsvp,
+      totalThirdParty
+    };
+  }, [logsList, data.players, usersList, shortNamesMap]);
+
+  // Logs filtrés et triés selon les critères actifs
+  const filteredLogsList = useMemo(() => {
+    let list = logsList;
+
+    if (logUserFilter) {
+      list = list.filter(log => log.username === logUserFilter || log.user_id === logUserFilter);
+    }
+
+    if (logTargetPlayerFilter) {
+      if (logTargetPlayerFilter === 'all_rsvp') {
+        list = list.filter(log => getLogTargetPlayerIds(log).length > 0);
+      } else {
+        list = list.filter(log => getLogTargetPlayerIds(log).includes(logTargetPlayerFilter));
+      }
+    }
+
+    if (logOnlyThirdParty) {
+      list = list.filter(log => isLogThirdPartyModification(log));
+    }
+
+    return [...list].sort((a, b) => {
+      const tA = new Date(a.timestamp.replace(' ', 'T') + 'Z').getTime();
+      const tB = new Date(b.timestamp.replace(' ', 'T') + 'Z').getTime();
+      return logSortOrder === 'asc' ? tA - tB : tB - tA;
+    });
+  }, [logsList, logUserFilter, logTargetPlayerFilter, logOnlyThirdParty, logSortOrder, usersList]);
 
   useEffect(() => {
     if (user?.role === 'admin' && token) {
@@ -1139,7 +1378,8 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
 
     const isRsvpUpdateLog = log.action === 'UPDATE_RSVP' || (log.action === 'ROLLBACK' && oldVal && oldVal.rolled_back_log && oldVal.rolled_back_log.action === 'UPDATE_RSVP');
     if (isRsvpUpdateLog && newVal) {
-      const playerName = shortNamesMap[newVal.playerId] || newVal.playerId || 'Joueur';
+      const targetPid = newVal?.playerId || oldVal?.playerId;
+      const playerName = shortNamesMap[targetPid] || targetPid || 'Joueur';
       const formatStatus = (st: string) => {
         if (st === 'present') return <span style={{ color: '#10b981', fontWeight: 500 }}>Présent 🟢</span>;
         if (st === 'absent') return <span style={{ color: '#ef4444', fontWeight: 500 }}>Absent 🔴</span>;
@@ -1151,8 +1391,30 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
       const oldStatusNode = oldVal && oldVal.status ? formatStatus(oldVal.status) : <span style={{ color: '#6b7280' }}>Non renseigné</span>;
       const newStatusNode = formatStatus(newVal.status);
 
-      const rsvpChanges = [
-        { label: `Présence (${playerName})`, oldNodes: oldStatusNode, newNodes: newStatusNode }
+      const playerLabelNode = (
+        <span>
+          Présence (
+          <span 
+            onClick={(e) => {
+              e.stopPropagation();
+              if (targetPid) handleTargetPlayerFilterChange(targetPid);
+            }}
+            style={{ 
+              cursor: targetPid ? 'pointer' : 'default', 
+              color: 'var(--primary-color)', 
+              textDecoration: targetPid ? 'underline' : 'none',
+              textUnderlineOffset: '2px'
+            }}
+            title={targetPid ? `Filtrer sur les présences de ${playerName}` : undefined}
+          >
+            {playerName}
+          </span>
+          )
+        </span>
+      );
+
+      const rsvpChanges: { label: React.ReactNode; oldNodes: React.ReactNode; newNodes: React.ReactNode }[] = [
+        { label: playerLabelNode, oldNodes: oldStatusNode, newNodes: newStatusNode }
       ];
 
       if (newVal.retard > 0 || (oldVal && oldVal.retard > 0)) {
@@ -1250,7 +1512,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
       const keys = new Set([...Object.keys(actualOld), ...Object.keys(actualNew)]);
       keys.forEach(k => {
         const interestingKeys = [
-          'username', 'firstName', 'lastName', 'dob', 'name', 'date', 'startTime', 'endTime', 'lieu',
+          'username', 'firstName', 'lastName', 'dob', 'name', 'date', 'startTime', 'endTime', 'lieu', 'lieuLink',
           'commentaire', 'is_canceled', 'joueursPresents', 'joueursAbsents', 
           'joueursNonJoueurs', 'joueursUnknown', 'retard', 'departAnticipe', 
           'bonnet', 'arbitre', 'phone', 'email', 'teams', 'players', 'coaches', 'score', 
@@ -1482,6 +1744,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
         else if (k === 'startTime') label = 'Heure début';
         else if (k === 'endTime') label = 'Heure fin';
         else if (k === 'lieu') label = 'Lieu';
+        else if (k === 'lieuLink') label = 'Lien localisation';
         else if (k === 'commentaire') label = 'Commentaire';
         else if (k === 'is_canceled') label = 'Statut';
         else if (k === 'joueursPresents') label = 'Présents';
@@ -2293,27 +2556,73 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                             <label htmlFor="own-new-password" style={{ fontSize: '0.82rem', marginBottom: '4px', display: 'block', color: 'var(--text-secondary)' }}>
                               Nouveau mot de passe :
                             </label>
-                            <input 
-                              type="password" 
-                              id="own-new-password"
-                              value={ownNewPassword}
-                              onChange={(e) => setOwnNewPassword(e.target.value)}
-                              placeholder="Nouveau mot de passe"
-                              style={{ width: '100%', marginBottom: 0 }}
-                            />
+                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                              <input 
+                                type={showOwnPassword ? 'text' : 'password'} 
+                                id="own-new-password"
+                                value={ownNewPassword}
+                                onChange={(e) => setOwnNewPassword(e.target.value)}
+                                placeholder="Nouveau mot de passe"
+                                style={{ width: '100%', marginBottom: 0, paddingRight: '42px' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowOwnPassword(prev => !prev)}
+                                tabIndex={-1}
+                                title={showOwnPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                                style={{
+                                  position: 'absolute',
+                                  right: '8px',
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: '6px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: 'var(--text-secondary)',
+                                  cursor: 'pointer',
+                                  boxShadow: 'none'
+                                }}
+                              >
+                                {showOwnPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                              </button>
+                            </div>
                           </div>
                           <div>
                             <label htmlFor="own-confirm-password" style={{ fontSize: '0.82rem', marginBottom: '4px', display: 'block', color: 'var(--text-secondary)' }}>
                               Confirmer le nouveau mot de passe :
                             </label>
-                            <input 
-                              type="password" 
-                              id="own-confirm-password"
-                              value={ownConfirmPassword}
-                              onChange={(e) => setOwnConfirmPassword(e.target.value)}
-                              placeholder="Confirmer"
-                              style={{ width: '100%', marginBottom: 0 }}
-                            />
+                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                              <input 
+                                type={showOwnPassword ? 'text' : 'password'} 
+                                id="own-confirm-password"
+                                value={ownConfirmPassword}
+                                onChange={(e) => setOwnConfirmPassword(e.target.value)}
+                                placeholder="Confirmer"
+                                style={{ width: '100%', marginBottom: 0, paddingRight: '42px' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowOwnPassword(prev => !prev)}
+                                tabIndex={-1}
+                                title={showOwnPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                                style={{
+                                  position: 'absolute',
+                                  right: '8px',
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: '6px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: 'var(--text-secondary)',
+                                  cursor: 'pointer',
+                                  boxShadow: 'none'
+                                }}
+                              >
+                                {showOwnPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                              </button>
+                            </div>
                           </div>
                         </div>
                         <PasswordRequirementsIndicator password={ownNewPassword} />
@@ -3432,15 +3741,38 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                       </div>
                       <div>
                         <label htmlFor="new-password" style={{ fontSize: '0.85rem', marginBottom: '4px' }}>Mot de passe* :</label>
-                        <input 
-                          type="password" 
-                          id="new-password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="••••••••"
-                          style={{ marginBottom: 0 }}
-                          required
-                        />
+                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                          <input 
+                            type={showNewUserPassword ? 'text' : 'password'} 
+                            id="new-password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="••••••••"
+                            style={{ width: '100%', marginBottom: 0, paddingRight: '42px' }}
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNewUserPassword(prev => !prev)}
+                            tabIndex={-1}
+                            title={showNewUserPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                            style={{
+                              position: 'absolute',
+                              right: '8px',
+                              background: 'transparent',
+                              border: 'none',
+                              padding: '6px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'var(--text-secondary)',
+                              cursor: 'pointer',
+                              boxShadow: 'none'
+                            }}
+                          >
+                            {showNewUserPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                          </button>
+                        </div>
                         <PasswordRequirementsIndicator password={newPassword} />
                       </div>
                     </div>
@@ -3564,22 +3896,45 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
                              {editingUserId === u.id ? (
                               <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                <input 
-                                  type="password" 
-                                  placeholder="Nouveau MDP"
-                                  value={editPassword}
-                                  onChange={(e) => setEditPassword(e.target.value)}
-                                  style={{ 
-                                    padding: '4px 8px', 
-                                    fontSize: '0.8rem', 
-                                    borderRadius: '4px', 
-                                    border: '1px solid var(--surface-border)', 
-                                    background: 'var(--hover-bg)', 
-                                    color: 'var(--text-primary)', 
-                                    marginBottom: 0, 
-                                    width: '120px' 
-                                  }}
-                                />
+                                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                  <input 
+                                    type={showEditPassword ? 'text' : 'password'} 
+                                    placeholder="Nouveau MDP"
+                                    value={editPassword}
+                                    onChange={(e) => setEditPassword(e.target.value)}
+                                    style={{ 
+                                      padding: '4px 30px 4px 8px', 
+                                      fontSize: '0.8rem', 
+                                      borderRadius: '4px', 
+                                      border: '1px solid var(--surface-border)', 
+                                      background: 'var(--hover-bg)', 
+                                      color: 'var(--text-primary)', 
+                                      marginBottom: 0, 
+                                      width: '140px' 
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowEditPassword(prev => !prev)}
+                                    tabIndex={-1}
+                                    title={showEditPassword ? "Masquer" : "Afficher"}
+                                    style={{
+                                      position: 'absolute',
+                                      right: '4px',
+                                      background: 'transparent',
+                                      border: 'none',
+                                      padding: '4px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      color: 'var(--text-secondary)',
+                                      cursor: 'pointer',
+                                      boxShadow: 'none'
+                                    }}
+                                  >
+                                    {showEditPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                                  </button>
+                                </div>
                                 <button 
                                   onClick={() => handleUpdatePassword(u.id)}
                                   style={{ fontSize: '0.8rem', padding: '4px 8px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}
@@ -3674,27 +4029,213 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
           {/* 7. SECTION HISTORIQUE DES MODIFICATIONS (AUDIT LOGS) */}
           {activeSection === 'audit_logs' && user?.role === 'admin' && (
             <div className="event-card">
-              <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <History size={18} style={{ color: 'var(--primary-color)' }} />
-                Historique des Modifications (Audit Logs)
-                <button 
-                  onClick={fetchLogs} 
-                  style={{ fontSize: '0.8rem', padding: '4px 10px', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', marginLeft: 'auto' }}
-                >
-                  Actualiser
-                </button>
-              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid var(--surface-border)', paddingBottom: '12px', marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <History size={18} style={{ color: 'var(--primary-color)' }} />
+                  Historique des Modifications (Audit Logs)
+                </h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button 
+                    onClick={() => fetchLogs()} 
+                    style={{ fontSize: '0.8rem', padding: '5px 12px', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', border: '1px solid rgba(59, 130, 246, 0.3)', borderRadius: '6px', cursor: 'pointer' }}
+                  >
+                    Actualiser
+                  </button>
+                </div>
+              </div>
+
+              {/* Barre de filtres et de tri avancés */}
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                background: 'var(--hover-bg)',
+                padding: '12px 14px',
+                borderRadius: '8px',
+                border: '1px solid var(--surface-border)',
+                marginBottom: '16px'
+              }}>
+                {/* Ligne 1 : Sélecteurs Auteur, Présence ciblée et Tri */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                  {/* Filtre Auteur */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <User size={15} style={{ color: 'var(--text-secondary)' }} />
+                    <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Auteur :</span>
+                    <select
+                      value={logUserFilter}
+                      onChange={(e) => handleUserFilterChange(e.target.value)}
+                      style={{
+                        padding: '6px 10px',
+                        fontSize: '0.85rem',
+                        borderRadius: '6px',
+                        border: '1px solid var(--surface-border)',
+                        background: 'var(--input-bg)',
+                        color: 'var(--text-primary)',
+                        minWidth: '170px',
+                        maxWidth: '240px'
+                      }}
+                    >
+                      <option value="">Tous les auteurs ({logsList.length})</option>
+                      {availableLogUsers.map(u => (
+                        <option key={u.username} value={u.username}>
+                          {u.displayName} ({u.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Filtre Présence de qui (Target Player) */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <UserCheck size={15} style={{ color: 'var(--primary-color)' }} />
+                    <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Présence de :</span>
+                    <select
+                      value={logTargetPlayerFilter}
+                      onChange={(e) => handleTargetPlayerFilterChange(e.target.value)}
+                      style={{
+                        padding: '6px 10px',
+                        fontSize: '0.85rem',
+                        borderRadius: '6px',
+                        border: logTargetPlayerFilter ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                        background: 'var(--input-bg)',
+                        color: 'var(--text-primary)',
+                        minWidth: '200px',
+                        maxWidth: '270px'
+                      }}
+                    >
+                      <option value="">Tous les logs (événements, présences...)</option>
+                      <option value="all_rsvp">📋 Toutes les présences ({availableTargetPlayers.totalRsvp})</option>
+                      {availableTargetPlayers.withCount.length > 0 && (
+                        <optgroup label="Présences modifiées">
+                          {availableTargetPlayers.withCount.map(p => (
+                            <option key={p.playerId} value={p.playerId}>
+                              🎯 {p.displayName} ({p.count})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {availableTargetPlayers.withoutCount.length > 0 && (
+                        <optgroup label="Autres joueurs (0 modif)">
+                          {availableTargetPlayers.withoutCount.map(p => (
+                            <option key={p.playerId} value={p.playerId}>
+                              {p.displayName} (0)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  {/* Option de Tri */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <ArrowUpDown size={15} style={{ color: 'var(--text-secondary)' }} />
+                    <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Tri :</span>
+                    <select
+                      value={logSortOrder}
+                      onChange={(e) => handleSortOrderChange(e.target.value as 'desc' | 'asc')}
+                      style={{
+                        padding: '6px 10px',
+                        fontSize: '0.85rem',
+                        borderRadius: '6px',
+                        border: '1px solid var(--surface-border)',
+                        background: 'var(--input-bg)',
+                        color: 'var(--text-primary)',
+                        minWidth: '150px'
+                      }}
+                    >
+                      <option value="desc">Plus récents d'abord</option>
+                      <option value="asc">Plus anciens d'abord</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Ligne 2 : Filtre Tiers (A ≠ B), Réinitialisation et Compteur */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid var(--surface-border)' }}>
+                  {/* Bouton bascule Tiers */}
+                  <button
+                    type="button"
+                    onClick={() => handleOnlyThirdPartyChange(!logOnlyThirdParty)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      background: logOnlyThirdParty ? 'rgba(239, 68, 68, 0.2)' : 'var(--input-bg)',
+                      color: logOnlyThirdParty ? '#ef4444' : 'var(--text-secondary)',
+                      border: logOnlyThirdParty ? '1px solid #ef4444' : '1px solid var(--surface-border)',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Afficher uniquement les présences où l'auteur est différent du joueur concerné (ex: A a modifié la présence de B)"
+                  >
+                    <AlertTriangle size={14} />
+                    <span>Modifié par un tiers uniquement (A ≠ B)</span>
+                    <span style={{
+                      background: logOnlyThirdParty ? '#ef4444' : 'var(--surface-border)',
+                      color: logOnlyThirdParty ? '#fff' : 'var(--text-secondary)',
+                      padding: '1px 6px',
+                      borderRadius: '10px',
+                      fontSize: '0.72rem'
+                    }}>
+                      {availableTargetPlayers.totalThirdParty}
+                    </span>
+                  </button>
+
+                  {/* Bouton Réinitialiser */}
+                  {(logUserFilter || logTargetPlayerFilter || logOnlyThirdParty || logSortOrder !== 'desc') && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        background: 'rgba(239, 68, 68, 0.12)',
+                        color: '#ef4444',
+                        border: '1px solid rgba(239, 68, 68, 0.25)',
+                        borderRadius: '6px',
+                        padding: '5px 9px',
+                        fontSize: '0.8rem',
+                        cursor: 'pointer'
+                      }}
+                      title="Réinitialiser tous les filtres"
+                    >
+                      <X size={14} />
+                      Effacer les filtres
+                    </button>
+                  )}
+
+                  {/* Compteur d'éléments */}
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginLeft: 'auto' }}>
+                    <b>{filteredLogsList.length}</b> modification{filteredLogsList.length > 1 ? 's' : ''} affichée{filteredLogsList.length > 1 ? 's' : ''}
+                    {logTargetPlayerFilter && logTargetPlayerFilter !== 'all_rsvp' && ` pour "${shortNamesMap[logTargetPlayerFilter] || logTargetPlayerFilter}"`}
+                    {logUserFilter && ` par "${logUserFilter}"`}
+                    {logOnlyThirdParty && ' (par un tiers)'}
+                    {` (sur ${logsList.length} au total)`}
+                  </div>
+                </div>
+              </div>
               
               {logsLoading ? (
                 <p className="text-secondary">Chargement de l'historique...</p>
-              ) : logsList.length === 0 ? (
-                <p className="text-secondary" style={{ fontSize: '0.9rem', margin: 0 }}>Aucun log enregistré.</p>
+              ) : filteredLogsList.length === 0 ? (
+                <p className="text-secondary" style={{ fontSize: '0.9rem', margin: 0 }}>
+                  {logTargetPlayerFilter && logTargetPlayerFilter !== 'all_rsvp'
+                    ? `Aucune modification de présence enregistrée pour "${shortNamesMap[logTargetPlayerFilter] || logTargetPlayerFilter}" avec les filtres sélectionnés.`
+                    : logOnlyThirdParty
+                    ? "Aucune modification par un tiers trouvée avec les filtres actuels."
+                    : logUserFilter 
+                    ? `Aucune modification enregistrée pour l'utilisateur "${logUserFilter}".` 
+                    : "Aucun log enregistré."}
+                </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {(() => {
                 const groupedLogs = [];
                 let currentGroup = null;
-                for (const log of logsList) {
+                for (const log of filteredLogsList) {
                   if (!currentGroup) {
                     currentGroup = { ...log, grouped_logs: [log] };
                     groupedLogs.push(currentGroup);
@@ -3727,7 +4268,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     const oldV = JSON.parse(log.old_value);
                     const newV = JSON.parse(log.new_value);
                     const presenceKeys = ['joueursPresents', 'joueursAbsents', 'joueursNonJoueurs', 'joueursUnknown', 'retard', 'departAnticipe'];
-                    const interestingEventKeys = ['date', 'startTime', 'endTime', 'lieu', 'commentaire', 'is_canceled', 'type'];
+                    const interestingEventKeys = ['date', 'startTime', 'endTime', 'lieu', 'lieuLink', 'commentaire', 'is_canceled', 'type'];
                     
                     let hasPresenceChange = false;
                     let hasEventChange = false;
@@ -3779,6 +4320,9 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                 const validSubLogs = log.grouped_logs.map((subLog: any) => ({ subLog, node: renderDiff(subLog) })).filter((x: any) => x.node);
                 if (validSubLogs.length === 0) return null;
 
+                const targetPids = getLogTargetPlayerIds(log);
+                const isThirdParty = isLogThirdPartyModification(log);
+
                 return (
                   <div key={log.id} style={{ padding: '10px 14px', background: 'var(--list-bg)', border: '1px solid var(--surface-border)', borderRadius: '8px', fontSize: '0.9rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -3792,12 +4336,87 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                                 const origDateStr = new Date(orig.timestamp.replace(' ', 'T') + 'Z').toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' });
                                 const origLabel = orig.action === 'UPDATE_RSVP' ? 'MAJ présence' : 'Événement';
                                 return (
-                                  <>Rollback : {'{'}👤 <b>{orig.username}</b> - {origLabel} {entityName ? `- ${entityName} ` : ''}- {origDateStr}{'}'} par 👤 <b>{log.username}</b> - {entityLabel} {entityName ? `- ${entityName} ` : ''}- {localDateStr}</>
+                                  <>Rollback : {'{'}👤 <b 
+                                    onClick={() => handleUserFilterChange(orig.username)}
+                                    style={{ cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
+                                    title={`Filtrer uniquement les logs de ${orig.username}`}
+                                  >{orig.username}</b> - {origLabel} {entityName ? `- ${entityName} ` : ''}- {origDateStr}{'}'} par 👤 <b 
+                                    onClick={() => handleUserFilterChange(log.username)}
+                                    style={{ cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
+                                    title={`Filtrer uniquement les logs de ${log.username}`}
+                                  >{log.username}</b> - {entityLabel} {entityName ? `- ${entityName} ` : ''}- {localDateStr}</>
                                 );
                               }
                             } catch (e) {}
                           }
-                          return <>👤 <b>{log.username}</b> - {entityLabel} {entityName ? `- ${entityName} ` : ''}- {localDateStr}</>;
+                          if (targetPids.length > 0) {
+                            return (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span>👤 <b 
+                                  onClick={() => handleUserFilterChange(log.username)}
+                                  style={{ cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
+                                  title={`Filtrer uniquement les logs de ${log.username}`}
+                                >{log.username}</b></span>
+                                <span style={{ color: 'var(--text-secondary)' }}>a modifié la présence de</span>
+                                {targetPids.map(pid => {
+                                  const pName = shortNamesMap[pid] || pid;
+                                  return (
+                                    <span 
+                                      key={pid}
+                                      onClick={() => handleTargetPlayerFilterChange(pid)}
+                                      style={{ 
+                                        cursor: 'pointer', 
+                                        color: 'var(--primary-color)',
+                                        background: 'rgba(59, 130, 246, 0.12)',
+                                        border: '1px solid rgba(59, 130, 246, 0.25)',
+                                        padding: '1px 6px',
+                                        borderRadius: '4px',
+                                        fontWeight: 600,
+                                        fontSize: '0.8rem'
+                                      }}
+                                      title={`Filtrer toutes les modifications concernant ${pName}`}
+                                    >
+                                      🎯 {pName}
+                                    </span>
+                                  );
+                                })}
+                                <span style={{ color: 'var(--text-secondary)' }}>- {entityName ? `${entityName} - ` : ''}{localDateStr}</span>
+                                {isThirdParty ? (
+                                  <span style={{ 
+                                    background: 'rgba(239, 68, 68, 0.15)', 
+                                    color: '#ef4444', 
+                                    border: '1px solid rgba(239, 68, 68, 0.3)', 
+                                    padding: '1px 6px', 
+                                    borderRadius: '4px', 
+                                    fontSize: '0.72rem', 
+                                    fontWeight: 600 
+                                  }} title="Cette modification a été effectuée par une tierce personne">
+                                    ⚠️ Modifié par un tiers
+                                  </span>
+                                ) : (
+                                  <span style={{ 
+                                    background: 'rgba(16, 185, 129, 0.15)', 
+                                    color: '#10b981', 
+                                    border: '1px solid rgba(16, 185, 129, 0.3)', 
+                                    padding: '1px 6px', 
+                                    borderRadius: '4px', 
+                                    fontSize: '0.72rem' 
+                                  }}>
+                                    Auto-renseigné
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          }
+                          return (
+                            <>
+                              👤 <b 
+                                onClick={() => handleUserFilterChange(log.username)}
+                                style={{ cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
+                                title={`Filtrer uniquement les logs de ${log.username}`}
+                              >{log.username}</b> - {entityLabel} {entityName ? `- ${entityName} ` : ''}- {localDateStr}
+                            </>
+                          );
                         })()}
                       </div>
                     </div>

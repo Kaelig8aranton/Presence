@@ -706,13 +706,28 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 
   try {
     const db = await getDb();
-    const user = await db.get(`
+    let user = await db.get(`
       SELECT u.* FROM users u
       LEFT JOIN players p ON u.player_id = p.id
       WHERE LOWER(u.username) = ? 
          OR LOWER(u.username) = ?
          OR LOWER(p.first_name) = ?
     `, [rawUsername, unaccentedUsername, rawUsername]);
+
+    // Fallback insensible aux accents / majuscules (ex: "kaelig" -> "kaëlig", "loic" -> "loïc", "stephane" -> "Stéphane")
+    if (!user) {
+      const allUsers = await db.all(`
+        SELECT u.*, p.first_name FROM users u
+        LEFT JOIN players p ON u.player_id = p.id
+      `);
+      const stripAccents = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      user = allUsers.find(u =>
+        (u.username && u.username.toLowerCase().trim() === rawUsername) ||
+        stripAccents(u.username) === unaccentedUsername ||
+        (u.first_name && u.first_name.toLowerCase().trim() === rawUsername) ||
+        stripAccents(u.first_name) === unaccentedUsername
+      );
+    }
 
     if (!user) {
       return res.status(400).json({ error: 'Identifiants incorrects' });
@@ -1873,7 +1888,45 @@ app.get('/api/admin/bug-reports/:filename', async (req, res) => {
 app.get('/api/admin/logs', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const db = await getDb();
-    const logs = await db.all('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 200');
+    const { username, userId, targetPlayerId, onlyThirdParty, sort } = req.query;
+    let query = 'SELECT DISTINCT a.* FROM audit_logs a LEFT JOIN users u ON (a.user_id = u.id OR a.username = u.username)';
+    const params = [];
+    const conditions = [];
+
+    if (username) {
+      conditions.push('a.username = ?');
+      params.push(username);
+    } else if (userId) {
+      conditions.push('a.user_id = ?');
+      params.push(userId);
+    }
+
+    if (targetPlayerId) {
+      if (targetPlayerId === 'all_rsvp') {
+        conditions.push("(a.action = 'UPDATE_RSVP' OR (a.action = 'ROLLBACK' AND a.old_value LIKE '%\"UPDATE_RSVP\"%'))");
+      } else {
+        conditions.push(`(
+          (a.action = 'UPDATE_RSVP' AND (a.new_value LIKE ? OR a.old_value LIKE ?))
+          OR (a.action = 'ROLLBACK' AND (a.new_value LIKE ? OR a.old_value LIKE ?))
+          OR (a.entity_type = 'event' AND (a.old_value LIKE ? OR a.new_value LIKE ?))
+        )`);
+        const pExact = `%"playerId":"${targetPlayerId}"%`;
+        const pQuote = `%"${targetPlayerId}"%`;
+        params.push(pExact, pExact, pExact, pExact, pQuote, pQuote);
+      }
+    }
+
+    if (onlyThirdParty === 'true' || onlyThirdParty === true) {
+      conditions.push("a.action = 'UPDATE_RSVP' AND (u.player_id IS NULL OR u.player_id != json_extract(a.new_value, '$.playerId'))");
+    }
+
+    if (conditions.length > 0) {
+      query += ' WHERE ' + conditions.join(' AND ');
+    }
+
+    const order = sort === 'asc' ? 'ASC' : 'DESC';
+    query += ` ORDER BY a.timestamp ${order} LIMIT 500`;
+    const logs = await db.all(query, params);
     res.json({ logs });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -1950,7 +2003,7 @@ app.post('/api/admin/logs/:id/rollback', authenticateToken, requireAdmin, async 
       await db.run(`
         UPDATE events 
         SET date = ?, date_end = ?, start_time = ?, end_time = ?, type = ?, description = ?, 
-            categorie = ?, lieu = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
+            categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
             recurrence_end_date = ?, commentaire = ?, video_link = ?, video_category = ?, nb_matchs = ?, matchs_duration_sum = ?,
             scope = ?, team_id = ?, is_canceled = ?, training_teams = ?, guest_players = ?, effort_duration = ?, teams_locked = ?,
             creator_id = ?, visibility_type = ?, series_id = ?
@@ -1964,6 +2017,7 @@ app.post('/api/admin/logs/:id/rollback', authenticateToken, requireAdmin, async 
         oldValue.description || null,
         oldValue.categorie || null,
         oldValue.lieu || null,
+        oldValue.lieuLink || oldValue.lieu_link || null,
         oldValue.id_equipe_convie || oldValue.id_equipe_convié || null,
         oldValue.recurrence || 'none',
         oldValue.recurrenceCount || oldValue.recurrence_count || null,
@@ -2417,6 +2471,7 @@ app.get('/api/data', optionalAuthenticateToken, async (req, res) => {
         description: e.description || undefined,
         categorie: e.categorie || undefined,
         lieu: e.lieu || undefined,
+        lieuLink: e.lieu_link || undefined,
         id_equipe_convié: e.id_equipe_convie || undefined,
         recurrence: e.recurrence,
         recurrenceCount: e.recurrence_count || undefined,
@@ -3632,12 +3687,12 @@ app.post('/api/events', authenticateToken, async (req, res) => {
   try {
     await db.run(`
       INSERT INTO events (
-        id, date, date_end, start_time, end_time, type, description, categorie, lieu, 
+        id, date, date_end, start_time, end_time, type, description, categorie, lieu, lieu_link,
         id_equipe_convie, recurrence, recurrence_count, recurrence_end_date, commentaire, 
         video_link, video_category, video_visibility_type, video_team_id, video_user_ids, nb_matchs, matchs_duration_sum, scope, team_id, is_canceled, is_deleted, training_teams,
         creator_id, visibility_type, visibility_user_ids, series_id, guest_players, effort_duration, teams_locked
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       e.id,
       e.date,
@@ -3648,6 +3703,7 @@ app.post('/api/events', authenticateToken, async (req, res) => {
       e.description || null,
       e.categorie || null,
       e.lieu || null,
+      e.lieuLink || null,
       e.id_equipe_convié || null,
       e.recurrence || 'none',
       e.recurrenceCount || null,
@@ -3832,6 +3888,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       description: oldEvent.description || undefined,
       categorie: oldEvent.categorie || undefined,
       lieu: oldEvent.lieu || undefined,
+      lieuLink: oldEvent.lieu_link || undefined,
       id_equipe_convié: oldEvent.id_equipe_convie || undefined,
       recurrence: oldEvent.recurrence,
       recurrenceCount: oldEvent.recurrence_count || undefined,
@@ -3863,7 +3920,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       await db.run(`
         UPDATE events 
         SET date = ?, date_end = ?, start_time = ?, end_time = ?, type = ?, description = ?, 
-            categorie = ?, lieu = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
+            categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
             recurrence_end_date = ?, commentaire = ?, video_link = ?, video_category = ?, video_visibility_type = ?, video_team_id = ?, video_user_ids = ?, nb_matchs = ?, matchs_duration_sum = ?,
             scope = ?, team_id = ?, is_canceled = ?, training_teams = ?,
             creator_id = ?, visibility_type = ?, visibility_user_ids = ?, series_id = ?, guest_players = ?, effort_duration = ?, teams_locked = ?
@@ -3877,6 +3934,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       e.description || null,
       e.categorie || null,
       e.lieu || null,
+      e.lieuLink || null,
       e.id_equipe_convié || null,
       e.recurrence || 'none',
       e.recurrenceCount || null,
@@ -3926,7 +3984,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       await db.run(`
         UPDATE events 
         SET start_time = ?, end_time = ?, type = ?, description = ?, 
-            categorie = ?, lieu = ?, id_equipe_convie = ?,
+            categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?,
             scope = ?, team_id = ?,
             visibility_type = ?, visibility_user_ids = ?, effort_duration = ?
         WHERE series_id = ?
@@ -3937,6 +3995,7 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
         e.description || null,
         e.categorie || null,
         e.lieu || null,
+        e.lieuLink || null,
         e.id_equipe_convié || null,
         e.scope || 'club',
         e.team_id || null,
@@ -4335,18 +4394,12 @@ cron.schedule('* * * * *', async () => {
   }
 });
 
-// Purge automatique des logs d'audit et de la corbeille vieux de 9 jours et plus
+// Purge automatique de la corbeille vieille de 9 jours et plus (les logs d'audit sont conservés 1 an via le cron quotidien)
 async function purgeOldLogsAndTrash() {
   try {
     const db = await getDb();
     
-    // 1. Purge des logs d'audit > 9 jours
-    const resLogs = await db.run("DELETE FROM audit_logs WHERE datetime(timestamp) < datetime('now', '-9 days')");
-    if (resLogs && resLogs.changes > 0) {
-      console.log(`[Auto-Purge] ${resLogs.changes} logs d'audit supprimés (> 9 jours).`);
-    }
-
-    // 2. Initialisation de deleted_at pour les éléments supprimés sans date (anciennes données)
+    // 1. Initialisation de deleted_at pour les éléments supprimés sans date (anciennes données)
     await db.run("UPDATE events SET deleted_at = datetime('now') WHERE is_deleted = 1 AND deleted_at IS NULL");
     await db.run("UPDATE players SET deleted_at = datetime('now') WHERE is_deleted = 1 AND deleted_at IS NULL");
     await db.run("UPDATE teams SET deleted_at = datetime('now') WHERE is_deleted = 1 AND deleted_at IS NULL");

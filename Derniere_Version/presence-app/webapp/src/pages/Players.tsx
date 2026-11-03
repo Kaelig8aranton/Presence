@@ -1090,7 +1090,25 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                               {ev.date} - {typeLabel}
                             </span>
                             <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                              🕒 {ev.startTime} - {ev.endTime} {ev.lieu ? `• 📍 ${ev.lieu}` : ''}
+                              🕒 {ev.startTime} - {ev.endTime} {(ev.lieu || ev.lieuLink) && (
+                                <>
+                                  {'• '}
+                                  {ev.lieuLink ? (
+                                    <a
+                                      href={/^https?:\/\//i.test(ev.lieuLink.trim()) ? ev.lieuLink.trim() : `https://${ev.lieuLink.trim()}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      style={{ color: '#60a5fa', textDecoration: 'underline', textUnderlineOffset: '2px' }}
+                                      title="Ouvrir la localisation (Google Maps)"
+                                    >
+                                      📍 {ev.lieu || 'Localisation'}
+                                    </a>
+                                  ) : (
+                                    `📍 ${ev.lieu}`
+                                  )}
+                                </>
+                              )}
                             </span>
                           </div>
                           <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>

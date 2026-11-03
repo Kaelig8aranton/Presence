@@ -8,10 +8,11 @@ import { OnlineBadge } from '../components/OnlineBadge';
 import { Plus, Film } from 'lucide-react';
 import type { EventData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
-import { parseComment } from '../utils/commentUtils';
 
 
 import { useSearchParams } from 'react-router-dom';
+
+export type TimelineViewMode = 'detailed' | 'compact' | 'no-series';
 
 export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: boolean }> = ({ tabProp, isActiveView = true }) => {
   const { data, addEvent, updateEvent, deleteEvent } = useData();
@@ -110,7 +111,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
-      const nextMode = viewMode === 'detailed' ? 'compact' : viewMode === 'compact' ? 'comments' : 'detailed';
+      const nextMode: TimelineViewMode = viewMode === 'detailed' ? 'compact' : viewMode === 'compact' ? 'no-series' : 'detailed';
       handleToggleViewMode(nextMode);
     }
     lastTapRef.current = now;
@@ -178,20 +179,79 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     });
   })();
 
+  // Les 3 derniers titres d'événements créés par l'utilisateur connecté
+  const recentUserActivityTypes = (() => {
+    const result: string[] = [];
+    const seen = new Set<string>();
+    const addUnique = (rawTitle: string) => {
+      const clean = (rawTitle || '').replace(/^\u200B/, '').trim();
+      if (!clean) return;
+      const lower = clean.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        result.push(clean);
+      }
+    };
+
+    try {
+      const storageKey = `recentEventTitles_${user?.id || 'anon'}`;
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach(t => addUnique(String(t)));
+        }
+      }
+    } catch {}
+
+    if (result.length < 3 && data.events && data.events.length > 0 && user) {
+      const getCreationTs = (id: string) => {
+        const m = /^ev_(\d+)_/.exec(id || '');
+        return m ? parseInt(m[1], 10) : 0;
+      };
+      const userEvents = data.events
+        .filter(ev => {
+          if (user.playerId && ev.creatorId === user.playerId) return true;
+          if (user.id && ev.id && ev.id.endsWith(`_${user.id}`)) return true;
+          return false;
+        })
+        .sort((a, b) => {
+          const tsDiff = getCreationTs(b.id) - getCreationTs(a.id);
+          if (tsDiff !== 0) return tsDiff;
+          return (b.date || '').localeCompare(a.date || '');
+        });
+
+      for (const ev of userEvents) {
+        if (result.length >= 3) break;
+        if (ev.type && !ev.type.startsWith('\u200B')) {
+          addUnique(ev.type);
+        }
+      }
+    }
+
+    return result.slice(0, 3);
+  })();
+
   const canCreateEvent = (() => {
     if (!user) return false;
     if (user.role === 'admin') return true;
     return activeTab === 'team';
   })();
 
-  const [viewMode, setViewMode] = useState<'detailed' | 'compact' | 'comments'>(() => {
-    return (localStorage.getItem('timelineViewMode') as 'detailed' | 'compact' | 'comments') || 'detailed';
+  const [viewMode, setViewMode] = useState<TimelineViewMode>(() => {
+    const saved = localStorage.getItem('timelineViewMode');
+    if (saved === 'detailed' || saved === 'compact' || saved === 'no-series') {
+      return saved;
+    }
+    return 'detailed';
   });
 
   useEffect(() => {
     const handleStorage = () => {
-      const mode = localStorage.getItem('timelineViewMode') as 'detailed' | 'compact' | 'comments';
-      if (mode && mode !== viewMode) setViewMode(mode);
+      const mode = localStorage.getItem('timelineViewMode') as TimelineViewMode;
+      if (mode && (mode === 'detailed' || mode === 'compact' || mode === 'no-series') && mode !== viewMode) {
+        setViewMode(mode);
+      }
     };
     window.addEventListener('storage', handleStorage);
     window.addEventListener('timelineViewModeChange', handleStorage);
@@ -214,6 +274,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   const [type, setType] = useState("Entraînement");
   const [championnatSubtype, setChampionnatSubtype] = useState('régional');
   const [lieu, setLieu] = useState('');
+  const [lieuLink, setLieuLink] = useState('');
   const [invitedTeamIds, setInvitedTeamIds] = useState<string[]>([]);
   const [videoLink, setVideoLink] = useState('');
   const [commentaire, setCommentaire] = useState('');
@@ -222,6 +283,115 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   const [formTeamIds, setFormTeamIds] = useState<string[]>([]);
   const [allowTeamGeneration, setAllowTeamGeneration] = useState(true);
   const [formScope, setFormScope] = useState<'club' | 'team'>('club');
+
+  // États de synchronisation intelligente Heure début / Heure fin / Durée
+  const [isDurationCustom, setIsDurationCustom] = useState(false);
+  const [isEndTimeManual, setIsEndTimeManual] = useState(false);
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
+
+  const parseTimeToMinutes = (t: string): number | null => {
+    if (!t || !t.includes(':')) return null;
+    const [h, m] = t.split(':').map(Number);
+    if (isNaN(h) || isNaN(m)) return null;
+    return h * 60 + m;
+  };
+
+  const formatMinutesToTime = (totalMin: number): string => {
+    const normalized = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+    const h = Math.floor(normalized / 60);
+    const m = normalized % 60;
+    const pad = (n: number) => (n < 10 ? '0' + n : String(n));
+    return `${pad(h)}:${pad(m)}`;
+  };
+
+  const getSlotDiffMinutes = (dStart: string, dEnd: string, tStart: string, tEnd: string): number | null => {
+    const sMin = parseTimeToMinutes(tStart);
+    const eMin = parseTimeToMinutes(tEnd);
+    if (sMin === null || eMin === null) return null;
+    let dayOffset = 0;
+    if (dStart && dEnd && dEnd > dStart) {
+      const startObj = new Date(dStart + 'T00:00:00');
+      const endObj = new Date(dEnd + 'T00:00:00');
+      const diffDays = Math.round((endObj.getTime() - startObj.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays > 0) dayOffset = diffDays * 1440;
+    }
+    return dayOffset + (eMin - sMin);
+  };
+
+  const handleStartTimeChange = (newStart: string) => {
+    setStartTime(newStart);
+    const sMin = parseTimeToMinutes(newStart);
+    if (sMin === null) return;
+
+    if (endTime && isEndTimeManual) {
+      const diff = getSlotDiffMinutes(date, dateEnd, newStart, endTime);
+      if (!isDurationCustom && diff !== null && diff > 0) {
+        setEffortDuration(String(diff));
+      }
+    } else if (effortDuration) {
+      const durNum = parseInt(effortDuration, 10);
+      if (!isNaN(durNum) && durNum > 0) {
+        setEndTime(formatMinutesToTime(sMin + durNum));
+      }
+    }
+  };
+
+  const handleEndTimeChange = (newEnd: string) => {
+    setEndTime(newEnd);
+    if (!newEnd) {
+      setIsEndTimeManual(false);
+      return;
+    }
+    setIsEndTimeManual(true);
+    const diff = getSlotDiffMinutes(date, dateEnd, startTime, newEnd);
+    if (diff !== null && diff > 0 && !isDurationCustom) {
+      setEffortDuration(String(diff));
+    }
+  };
+
+  const handleDurationChange = (newDur: string) => {
+    setEffortDuration(newDur);
+    const durNum = parseInt(newDur, 10);
+    if (!newDur || isNaN(durNum) || durNum <= 0) {
+      setIsDurationCustom(false);
+      return;
+    }
+    setIsDurationCustom(true);
+
+    const sMin = parseTimeToMinutes(startTime);
+    const diff = getSlotDiffMinutes(date, dateEnd, startTime, endTime);
+
+    // Si l'utilisateur a mis l'heure de début puis l'heure de fin, et réduit la durée (durée <= fin - début),
+    // on ne change PAS l'heure de fin.
+    if (isEndTimeManual && endTime && diff !== null && durNum <= diff) {
+      return;
+    }
+
+    // Si l'utilisateur remplit d'abord l'heure de début puis la durée (ou met une durée > fin - début),
+    // ça règle automatiquement l'heure de fin en fonction.
+    if (sMin !== null) {
+      setEndTime(formatMinutesToTime(sMin + durNum));
+    }
+  };
+
+  const timeWarning: string | null = (() => {
+    if (date && dateEnd && dateEnd < date) {
+      return "La date de fin ne peut pas être antérieure à la date de début.";
+    }
+    if (startTime && endTime) {
+      const diff = getSlotDiffMinutes(date, dateEnd, startTime, endTime);
+      if (diff !== null) {
+        if (diff <= 0) {
+          return "L'heure de fin est trop tôt : elle doit être postérieure à l'heure de début.";
+        }
+        const durNum = effortDuration ? parseInt(effortDuration, 10) : null;
+        if (durNum !== null && !isNaN(durNum) && durNum > diff) {
+          return `L'heure de fin est trop tôt (créneau de ${diff} min) pour un temps de sport de ${durNum} min.`;
+        }
+      }
+    }
+    return null;
+  })();
 
   const [manualVisibilityQuery, setManualVisibilityQuery] = useState('');
   const manualSearchInputRef = useRef<HTMLInputElement>(null);
@@ -308,11 +478,15 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     }
   });
 
-  const eventsToDisplay = viewMode === 'comments'
-    ? filteredEvents.filter(ev => {
-        const parsed = parseComment(ev.commentaire);
-        return (parsed.text && parsed.text.trim().length > 0) || (parsed.images && parsed.images.length > 0);
-      })
+  // Déterminer si un événement fait partie d'une série d'événements (récurrence ou seriesId)
+  const isEventInSeries = (ev: EventData) => {
+    const hasSeriesId = Boolean(ev.seriesId && ev.seriesId.trim() !== '' && ev.seriesId !== 'undefined' && ev.seriesId !== 'null');
+    const hasRecurrence = Boolean(ev.recurrence && ev.recurrence !== 'none');
+    return hasSeriesId || hasRecurrence;
+  };
+
+  const eventsToDisplay = viewMode === 'no-series'
+    ? filteredEvents.filter(ev => !isEventInSeries(ev))
     : filteredEvents;
 
   // Séparer les événements en "À venir" et "Séances passées"
@@ -364,7 +538,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     }
   }, [viewMode]);
 
-  const handleToggleViewMode = (newMode: 'detailed' | 'compact' | 'comments') => {
+  const handleToggleViewMode = (newMode: TimelineViewMode) => {
     if (newMode === viewMode) return;
 
     const eventElements = rootRef.current?.querySelectorAll('[data-event-id]');
@@ -409,35 +583,151 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     return () => clearTimeout(timer);
   }, [upcomingEvents.length, isActiveView]);
 
-  const applyTitleTemplate = (titleName: string) => {
-    if (!titleName) return;
+  const resetTemplateFields = () => {
+    const defaultScope = user?.role === 'admin' ? activeTab : 'team';
+    setFormScope(defaultScope);
+    setStartTime('');
+    setEndTime('');
+    setEffortDuration('');
+    setIsDurationCustom(false);
+    setIsEndTimeManual(false);
+    setLieu('');
+    setLieuLink('');
+    setCommentaire('');
+    setVideoLink('');
+    setInvitedTeamIds([]);
+    setVisibilityType('club');
+    setVisibilityUserIds([]);
+    setFormTeamIds([]);
+    setAllowTeamGeneration(true);
+    setChampionnatSubtype('régional');
+    setTemplateNotice(null);
+  };
+
+  const applyTitleTemplate = (titleName: string, showFeedback = true) => {
+    const cleanTitle = (titleName || '').replace(/^\u200B/, '').trim();
+    if (!cleanTitle) {
+      resetTemplateFields();
+      return false;
+    }
+    const keyLower = cleanTitle.toLowerCase();
+
     try {
+      let tpl: any = null;
       const raw = localStorage.getItem('eventTitleTemplates');
       if (raw) {
         const templates = JSON.parse(raw);
-        const tpl = templates[titleName];
-        if (tpl) {
-          if (tpl.startTime) setStartTime(tpl.startTime);
-          if (tpl.endTime) setEndTime(tpl.endTime);
-          if (tpl.effortDuration !== undefined) setEffortDuration(tpl.effortDuration);
-          if (tpl.lieu !== undefined) setLieu(tpl.lieu);
-          if (tpl.visibilityType) setVisibilityType(tpl.visibilityType);
-          if (tpl.formTeamIds && tpl.formTeamIds.length > 0) setFormTeamIds(tpl.formTeamIds);
-          if (tpl.videoLink !== undefined) setVideoLink(tpl.videoLink);
+        const userKey = user?.id ? `${user.id}__${keyLower}` : keyLower;
+        tpl = templates[userKey] || templates[cleanTitle] || templates[keyLower] || null;
+      }
+
+      // Fallback sur le dernier événement existant avec le même titre (en priorité créé par cet utilisateur)
+      if (!tpl && data.events && data.events.length > 0) {
+        const matchingEvents = data.events
+          .filter(ev => (ev.type || '').replace(/^\u200B/, '').trim().toLowerCase() === keyLower)
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const userEvent = user?.playerId ? matchingEvents.find(ev => ev.creatorId === user.playerId) : null;
+        const sourceEv = userEvent || matchingEvents[0];
+        if (sourceEv) {
+          tpl = {
+            formScope: sourceEv.scope === 'team' ? 'team' : 'club',
+            startTime: sourceEv.startTime,
+            endTime: sourceEv.endTime,
+            effortDuration: sourceEv.effortDuration !== undefined && sourceEv.effortDuration !== null ? String(sourceEv.effortDuration) : undefined,
+            lieu: sourceEv.lieu || '',
+            lieuLink: sourceEv.lieuLink || '',
+            commentaire: sourceEv.commentaire || '',
+            videoLink: sourceEv.videoLink || '',
+            visibilityType: sourceEv.visibilityType || 'club',
+            visibilityUserIds: sourceEv.visibilityUserIds || [],
+            formTeamIds: sourceEv.team_id ? sourceEv.team_id.split(',') : [],
+            invitedTeamIds: sourceEv.id_equipe_convié ? sourceEv.id_equipe_convié.split(',') : [],
+            allowTeamGeneration: sourceEv.allowTeamGeneration !== false,
+            categorie: sourceEv.categorie || 'régional'
+          };
         }
+      }
+
+      if (tpl) {
+        if (user?.role === 'admin' && tpl.formScope) {
+          setFormScope(tpl.formScope);
+        }
+        const targetScope = user?.role === 'admin' ? (tpl.formScope || formScope) : 'team';
+
+        setStartTime(tpl.startTime || '');
+        setEndTime(tpl.endTime || '');
+
+        const slotDiff = tpl.startTime && tpl.endTime ? getSlotDiffMinutes('', '', tpl.startTime, tpl.endTime) : null;
+        if (tpl.effortDuration !== undefined && tpl.effortDuration !== '' && tpl.effortDuration !== null) {
+          setEffortDuration(String(tpl.effortDuration));
+          const durNum = parseInt(String(tpl.effortDuration), 10);
+          setIsDurationCustom(slotDiff !== null ? durNum !== slotDiff : true);
+          setIsEndTimeManual(Boolean(tpl.endTime));
+        } else if (slotDiff !== null && slotDiff > 0) {
+          setEffortDuration(String(slotDiff));
+          setIsDurationCustom(false);
+          setIsEndTimeManual(false);
+        } else {
+          setEffortDuration('');
+          setIsDurationCustom(false);
+          setIsEndTimeManual(Boolean(tpl.endTime));
+        }
+
+        setLieu(tpl.lieu !== undefined ? tpl.lieu : '');
+        setLieuLink(tpl.lieuLink !== undefined ? tpl.lieuLink : '');
+        setCommentaire(tpl.commentaire !== undefined ? tpl.commentaire : '');
+        setVideoLink(tpl.videoLink !== undefined ? tpl.videoLink : '');
+        setChampionnatSubtype(tpl.categorie || 'régional');
+        setAllowTeamGeneration(tpl.allowTeamGeneration !== undefined ? Boolean(tpl.allowTeamGeneration) : true);
+        setInvitedTeamIds(Array.isArray(tpl.invitedTeamIds) ? tpl.invitedTeamIds : []);
+
+        if (targetScope === 'club') {
+          setVisibilityType('club');
+          setFormTeamIds([]);
+          setVisibilityUserIds([]);
+        } else {
+          setVisibilityType(tpl.visibilityType || 'club');
+          setFormTeamIds(Array.isArray(tpl.formTeamIds) ? tpl.formTeamIds : []);
+          setVisibilityUserIds(Array.isArray(tpl.visibilityUserIds) ? tpl.visibilityUserIds : []);
+        }
+
+        if (showFeedback) {
+          setTemplateNotice(`Paramètres pré-remplis depuis ta dernière séance "${cleanTitle}"`);
+        }
+        return true;
+      } else {
+        resetTemplateFields();
       }
     } catch (e) {
       console.error("Error reading title template", e);
     }
+    return false;
   };
 
   const saveTitleTemplate = (titleName: string, templateData: any) => {
-    if (!titleName) return;
+    const cleanTitle = (titleName || '').replace(/^\u200B/, '').trim();
+    if (!cleanTitle) return;
+    const keyLower = cleanTitle.toLowerCase();
     try {
       const raw = localStorage.getItem('eventTitleTemplates');
       const templates = raw ? JSON.parse(raw) : {};
-      templates[titleName] = templateData;
+      templates[cleanTitle] = templateData;
+      templates[keyLower] = templateData;
+      if (user?.id) {
+        templates[`${user.id}__${keyLower}`] = templateData;
+      }
       localStorage.setItem('eventTitleTemplates', JSON.stringify(templates));
+      localStorage.setItem('lastEventTitle', cleanTitle);
+
+      // Mettre à jour la liste des 3 derniers titres utilisés par cet utilisateur
+      const storageKey = `recentEventTitles_${user?.id || 'anon'}`;
+      const existingRaw = localStorage.getItem(storageKey);
+      const existingList: string[] = existingRaw ? JSON.parse(existingRaw) : [];
+      const updatedList = [
+        cleanTitle,
+        ...existingList.filter(t => (t || '').toLowerCase() !== keyLower)
+      ].slice(0, 3);
+      localStorage.setItem(storageKey, JSON.stringify(updatedList));
     } catch (e) {
       console.error("Error saving title template", e);
     }
@@ -460,15 +750,19 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     } else {
       setStartTime(pad(h) + ':' + pad(m));
     }
-    setEndTime(pad(h + 1 > 23 ? 23 : h + 1) + ':' + pad(m));
+    setEndTime('');
     setEffortDuration('');
+    setIsDurationCustom(false);
+    setIsEndTimeManual(false);
+    setTemplateNotice(null);
     
-    const defaultType = dynamicActivityTypes[0] || "sous l'eau";
+    const defaultType = recentUserActivityTypes[0] || dynamicActivityTypes[0] || "Course";
     setType(defaultType);
     setCustomTypeMode('none');
     setCustomType('');
     setChampionnatSubtype('régional');
     setLieu('');
+    setLieuLink('');
     setInvitedTeamIds([]);
     setVideoLink('');
     setCommentaire('');
@@ -483,12 +777,13 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     const initialTeamId = selectedTeamIdForTimeline && selectedTeamIdForTimeline !== 'all' 
       ? selectedTeamIdForTimeline 
       : (myTeams[0]?.id_equipe || data.teams[0]?.id_equipe || '');
-    setFormTeamIds([initialTeamId]);
-    setVisibilityType(initialScope === 'club' ? 'club' : 'team');
+    setFormTeamIds(initialScope === 'team' && initialTeamId ? [initialTeamId] : []);
+    // Par défaut sur Club comme sur Hors Club : visible par tout le club (utilisateurs connectés)
+    setVisibilityType('club');
     setVisibilityUserIds([]);
     setAllowTeamGeneration(true);
 
-    applyTitleTemplate(defaultType);
+    applyTitleTemplate(defaultType, true);
 
     setShowFormModal(true);
   };
@@ -500,21 +795,35 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     setDateEnd(event.dateEnd || '');
     setStartTime(event.startTime || '');
     setEndTime(event.endTime || '');
-    setEffortDuration(event.effortDuration !== undefined && event.effortDuration !== null ? String(event.effortDuration) : '');
+    const slotDiff = event.startTime && event.endTime ? getSlotDiffMinutes(event.date || '', event.dateEnd || '', event.startTime, event.endTime) : null;
+    if (event.effortDuration !== undefined && event.effortDuration !== null) {
+      setEffortDuration(String(event.effortDuration));
+      setIsDurationCustom(slotDiff !== null ? event.effortDuration !== slotDiff : true);
+    } else if (slotDiff !== null && slotDiff > 0) {
+      setEffortDuration(String(slotDiff));
+      setIsDurationCustom(false);
+    } else {
+      setEffortDuration('');
+      setIsDurationCustom(false);
+    }
+    setIsEndTimeManual(Boolean(event.endTime));
+    setTemplateNotice(null);
+
     setLieu(event.lieu || '');
+    setLieuLink(event.lieuLink || '');
     setInvitedTeamIds(event.id_equipe_convié ? event.id_equipe_convié.split(',') : []);
     setVideoLink(event.videoLink || '');
     setCommentaire(event.commentaire || '');
     setRecurrence(event.recurrence || 'none');
     setRecurrenceCount(event.recurrenceCount || '');
     setRecurrenceEndDate(event.recurrenceEndDate || '');
-    setVisibilityType(event.visibilityType || 'club');
+    setVisibilityType(event.scope === 'club' ? 'club' : (event.visibilityType || 'club'));
     setVisibilityUserIds(event.visibilityUserIds || []);
     setFormTeamIds(event.team_id ? event.team_id.split(',') : []);
     setAllowTeamGeneration(event.allowTeamGeneration !== false);
     setFormScope(event.scope === 'team' ? 'team' : 'club');
     
-    const eventType = event.type || "sous l'eau";
+    const eventType = event.type || "Course";
     if (eventType.startsWith('\u200B')) {
       setCustomTypeMode('Autre');
       setCustomType(eventType.substring(1));
@@ -594,9 +903,33 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
 
     const finalType = customTypeMode === 'Autre' ? '\u200B' + customType.trim() : customTypeMode === 'NewType' ? customType.trim() : type;
     if (!finalType) {
-      alert("Veuillez saisir un type d'activité.");
+      alert("Veuillez saisir un titre d'événement.");
       return;
     }
+
+    if (timeWarning) {
+      alert(timeWarning);
+      return;
+    }
+
+    const sMin = parseTimeToMinutes(startTime);
+    const durNum = effortDuration ? parseInt(effortDuration, 10) : NaN;
+    let computedEndTime = endTime;
+    if (!computedEndTime && sMin !== null && !isNaN(durNum) && durNum > 0) {
+      computedEndTime = formatMinutesToTime(sMin + durNum);
+    }
+    if (!computedEndTime) {
+      alert("Veuillez renseigner soit l'heure de fin, soit la durée de sport.");
+      return;
+    }
+
+    const finalSlotDiff = getSlotDiffMinutes(date, dateEnd, startTime, computedEndTime);
+    const finalEffortDuration = (!isNaN(durNum) && durNum > 0)
+      ? durNum
+      : (finalSlotDiff !== null && finalSlotDiff > 0 ? finalSlotDiff : undefined);
+
+    // Sur la Timeline Club, la visibilité est toujours "club"
+    const effectiveVisibilityType = formScope === 'club' ? 'club' : (visibilityType || 'club');
 
     if (startTime) {
       localStorage.setItem('lastEventStartTime', startTime);
@@ -605,13 +938,20 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     const titleKey = (customTypeMode !== 'none' ? customType.trim() : type).trim();
     if (titleKey) {
       saveTitleTemplate(titleKey, {
+        formScope,
         startTime,
-        endTime,
-        effortDuration,
+        endTime: computedEndTime,
+        effortDuration: finalEffortDuration !== undefined ? String(finalEffortDuration) : '',
         lieu,
-        visibilityType,
+        lieuLink,
+        commentaire,
+        videoLink,
+        visibilityType: effectiveVisibilityType,
+        visibilityUserIds: effectiveVisibilityType === 'manual' ? visibilityUserIds : [],
         formTeamIds,
-        videoLink
+        invitedTeamIds,
+        allowTeamGeneration,
+        categorie: finalType === 'championnat' ? championnatSubtype : undefined
       });
     }
 
@@ -619,12 +959,13 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
       date,
       dateEnd: dateEnd || undefined,
       startTime,
-      endTime,
-      effortDuration: effortDuration ? parseInt(effortDuration, 10) : undefined,
+      endTime: computedEndTime,
+      effortDuration: finalEffortDuration,
       type: finalType,
       categorie: finalType === 'championnat' ? championnatSubtype : undefined,
       lieu: lieu || undefined,
-      id_equipe_convié: formScope === 'club' && invitedTeamIds.length > 0 ? invitedTeamIds.join(',') : undefined,
+      lieuLink: lieuLink.trim() || undefined,
+      id_equipe_convié: invitedTeamIds.length > 0 ? invitedTeamIds.join(',') : undefined,
       recurrence,
       recurrenceCount: recurrenceCount || undefined,
       recurrenceEndDate: recurrenceEndDate || undefined,
@@ -640,9 +981,9 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
         ...baseEvent,
         id: editingEventId,
         scope: formScope,
-        team_id: formScope === 'team' && formTeamIds.length > 0 ? formTeamIds.join(',') : undefined,
-        visibilityType,
-        visibilityUserIds: visibilityType === 'manual' ? visibilityUserIds : undefined,
+        team_id: formScope === 'team' && effectiveVisibilityType === 'team' && formTeamIds.length > 0 ? formTeamIds.join(',') : undefined,
+        visibilityType: effectiveVisibilityType,
+        visibilityUserIds: effectiveVisibilityType === 'manual' ? visibilityUserIds : undefined,
         seriesId: original?.seriesId
       };
 
@@ -672,14 +1013,14 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
           id: 'ev_' + Date.now() + '_' + Math.floor(Math.random() * 100000) + '_' + i + (user ? `_${user.id}` : ''),
           date: evDate.toISOString().slice(0, 10),
           scope: formScope,
-          team_id: formScope === 'team' && formTeamIds.length > 0 ? formTeamIds.join(',') : undefined,
+          team_id: formScope === 'team' && effectiveVisibilityType === 'team' && formTeamIds.length > 0 ? formTeamIds.join(',') : undefined,
           joueursPresents: [],
           equipesPresents: [],
           matchs: [],
           seriesId: generatedSeriesId,
           creatorId: user?.playerId || undefined,
-          visibilityType,
-          visibilityUserIds: visibilityType === 'manual' ? visibilityUserIds : undefined
+          visibilityType: effectiveVisibilityType,
+          visibilityUserIds: effectiveVisibilityType === 'manual' ? visibilityUserIds : undefined
         };
         addEvent(newEv);
       }
@@ -769,8 +1110,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
         <div id="timeline-content">
           {eventsToDisplay.length === 0 ? (
             <p className="text-center text-secondary">
-              {viewMode === 'comments'
-                ? "Aucun événement avec commentaire."
+              {viewMode === 'no-series'
+                ? "Aucun événement hors entraînement."
                 : (activeTab === 'club' 
                     ? "Aucun événement club pour l'instant." 
                     : "Aucune séance ou carnet d'entraînement pour cette équipe.")}
@@ -859,7 +1200,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
           padding: '4px', 
           borderRadius: '12px', 
           border: '1px solid var(--surface-border)',
-          boxShadow: 'var(--shadow-lg), var(--shadow-glow)'
+          boxShadow: 'var(--shadow-lg), var(--shadow-glow)',
+          maxWidth: 'calc(100vw - 110px)'
         }}>
           <button 
             type="button"
@@ -874,7 +1216,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               fontSize: '0.82rem',
               fontWeight: '600',
               transition: 'all 0.2s ease',
-              margin: 0
+              margin: 0,
+              whiteSpace: 'nowrap'
             }}
           >
             Détaillée
@@ -892,16 +1235,17 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               fontSize: '0.82rem',
               fontWeight: '600',
               transition: 'all 0.2s ease',
-              margin: 0
+              margin: 0,
+              whiteSpace: 'nowrap'
             }}
           >
             Compacte
           </button>
           <button 
             type="button"
-            onClick={() => handleToggleViewMode('comments')}
+            onClick={() => handleToggleViewMode('no-series')}
             style={{ 
-              background: viewMode === 'comments' ? 'var(--primary-color)' : 'transparent',
+              background: viewMode === 'no-series' ? 'var(--primary-color)' : 'transparent',
               color: 'var(--text-primary)',
               border: 'none',
               padding: '7px 12px',
@@ -910,10 +1254,12 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
               fontSize: '0.82rem',
               fontWeight: '600',
               transition: 'all 0.2s ease',
-              margin: 0
+              margin: 0,
+              whiteSpace: 'nowrap'
             }}
+            title="Afficher les événements hors série (compétitions, tournois, stages...)"
           >
-            Commentaires
+            Hors entraînement
           </button>
         </div>
       )}
@@ -958,353 +1304,452 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
       {showFormModal && (
         <div className="modal" style={{ display: 'flex' }}>
           <div className="modal-backdrop" onClick={() => setShowFormModal(false)}></div>
-          <div className="modal-content">
-            <h3>{editingEventId ? "Modifier l'événement" : "Nouvel événement"}</h3>
+          <div className="modal-content" style={{ maxWidth: '620px', padding: '24px 20px' }}>
+            <h3 style={{ marginBottom: '18px' }}>
+              {editingEventId ? "Modifier l'événement" : "Nouvel événement"}
+            </h3>
             
-            <form onSubmit={handleFormSubmit}>
-              {/* Choix de la timeline (Club vs Hors Club) - Admins seulement */}
-              {user?.role === 'admin' && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label htmlFor="event-scope-select" style={{ display: 'block', marginBottom: '6px', color: '#ccc', fontWeight: 'bold' }}>
+            <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              {/* BLOC 1 : TITRE DE L'ÉVÉNEMENT & TIMELINE */}
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--surface-border)',
+                borderRadius: '14px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px'
+              }}>
+                {/* 1. Titre de l'événement */}
+                <div>
+                  <label htmlFor="event-type-select" style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
+                    Titre de l'événement* :
+                  </label>
+
+                  {/* Pastilles rapides : uniquement les 3 derniers titres créés par l'utilisateur */}
+                  {recentUserActivityTypes.length > 0 && (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                      {recentUserActivityTypes.map(t => {
+                        const isSelected = customTypeMode === 'none' && type === t;
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => {
+                              setCustomTypeMode('none');
+                              setCustomType('');
+                              setType(t);
+                              applyTitleTemplate(t, true);
+                            }}
+                            style={{
+                              padding: '6px 12px',
+                              fontSize: '0.84rem',
+                              fontWeight: isSelected ? 600 : 500,
+                              borderRadius: '20px',
+                              border: isSelected ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                              background: isSelected ? 'rgba(59, 130, 246, 0.22)' : 'var(--input-bg)',
+                              color: isSelected ? 'var(--primary-color)' : 'var(--text-secondary)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {t}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <select 
+                    id="event-type-select"
+                    value={customTypeMode !== 'none' ? customTypeMode : type} 
+                    onChange={(e) => {
+                      if (e.target.value === 'NewType') {
+                        setCustomTypeMode('NewType');
+                        setType('NewType');
+                        setCustomType('');
+                        resetTemplateFields();
+                      } else if (e.target.value === 'Autre') {
+                        setCustomTypeMode('Autre');
+                        setType('Autre');
+                        setCustomType('');
+                        resetTemplateFields();
+                      } else {
+                        setCustomTypeMode('none');
+                        setCustomType('');
+                        setType(e.target.value);
+                        applyTitleTemplate(e.target.value, true);
+                      }
+                    }} 
+                    style={{ marginBottom: 0 }}
+                    required
+                  >
+                    {Array.from(new Set([...recentUserActivityTypes, ...dynamicActivityTypes])).map(t => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                    <option value="Autre">Autre (ponctuel)</option>
+                    <option value="NewType">Créer un nouveau titre...</option>
+                  </select>
+
+                  {customTypeMode !== 'none' && (
+                    <div style={{ marginTop: '12px' }}>
+                      <label htmlFor="event-custom-type-input">Saisir le titre* :</label>
+                      <input 
+                        type="text" 
+                        id="event-custom-type-input"
+                        value={customType} 
+                        onChange={(e) => {
+                          setCustomType(e.target.value);
+                        }} 
+                        placeholder="Ex: Footing, Muscu, Boxe..."
+                        style={{ marginBottom: 0 }}
+                        required 
+                      />
+                    </div>
+                  )}
+
+                  {type === 'championnat' && customTypeMode === 'none' && (
+                    <div style={{ marginTop: '12px' }}>
+                      <label htmlFor="championship-subtype">Catégorie Championnat :</label>
+                      <select 
+                        id="championship-subtype"
+                        value={championnatSubtype} 
+                        onChange={(e) => setChampionnatSubtype(e.target.value)}
+                        style={{ marginBottom: 0 }}
+                      >
+                        <option value="régional">Régional</option>
+                        <option value="national">National</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {!editingEventId && templateNotice && (
+                    <div style={{
+                      marginTop: '10px',
+                      padding: '7px 11px',
+                      borderRadius: '8px',
+                      background: 'rgba(59, 130, 246, 0.12)',
+                      border: '1px solid rgba(59, 130, 246, 0.25)',
+                      color: '#60a5fa',
+                      fontSize: '0.8rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}>
+                      <span>✨</span>
+                      <span>{templateNotice}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Choix de la Timeline */}
+                <div>
+                  <label style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
                     Timeline :
                   </label>
-                  <select
-                    id="event-scope-select"
-                    value={formScope}
-                    onChange={(e) => {
-                      const nextScope = e.target.value as 'club' | 'team';
-                      setFormScope(nextScope);
-                      if (nextScope === 'team') {
-                        setVisibilityType('team');
-                        if (formTeamIds.length === 0) {
-                          setFormTeamIds([myTeams[0]?.id_equipe || data.teams[0]?.id_equipe || '']);
-                        }
-                      } else {
-                        setVisibilityType('club');
-                        setFormTeamIds([]);
-                      }
-                    }}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: 'var(--input-bg)', border: '1px solid var(--surface-border)', color: 'var(--text-primary)', fontSize: '0.95rem' }}
-                  >
-                    <option value="club">🏛️ Timeline Club</option>
-                    <option value="team">🏃 Timeline Hors Club</option>
-                  </select>
-                </div>
-              )}
-
-              {/* 1. Titre de l'événement */}
-              <div style={{ marginBottom: '12px' }}>
-                <label htmlFor="event-type-select">Titre de l'événement* :</label>
-                <select 
-                  id="event-type-select"
-                  value={customTypeMode !== 'none' ? customTypeMode : type} 
-                  onChange={(e) => {
-                    let newTitle = '';
-                    if (e.target.value === 'NewType') {
-                      setCustomTypeMode('NewType');
-                      setType('NewType');
-                    } else if (e.target.value === 'Autre') {
-                      setCustomTypeMode('Autre');
-                      setType('Autre');
-                    } else {
-                      setCustomTypeMode('none');
-                      setType(e.target.value);
-                      newTitle = e.target.value;
-                    }
-                    if (newTitle) {
-                      applyTitleTemplate(newTitle);
-                    }
-                  }} 
-                  required
-                >
-                  {dynamicActivityTypes.map(t => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                  <option value="Autre">Autre</option>
-                  <option value="NewType">Créer un nouveau titre...</option>
-                </select>
-
-                {customTypeMode !== 'none' && (
-                  <div style={{ marginTop: '8px' }}>
-                    <label htmlFor="event-custom-type-input">Nouveau titre* :</label>
-                    <input 
-                      type="text" 
-                      id="event-custom-type-input"
-                      value={customType} 
-                      onChange={(e) => {
-                        setCustomType(e.target.value);
-                        if (e.target.value.trim()) {
-                          applyTitleTemplate(e.target.value.trim());
-                        }
-                      }} 
-                      placeholder="Ex: Footing, Muscu, Boxe..."
-                      required 
-                    />
-                  </div>
-                )}
-
-                {type === 'championnat' && customTypeMode === 'none' && (
-                  <div style={{ marginTop: '8px' }}>
-                    <label htmlFor="championship-subtype">Catégorie Championnat :</label>
-                    <select 
-                      id="championship-subtype"
-                      value={championnatSubtype} 
-                      onChange={(e) => setChampionnatSubtype(e.target.value)}
-                    >
-                      <option value="régional">régional</option>
-                      <option value="national">national</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {/* 2 & 3. Date & Date fin (optionnel) */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '12px' }}>
-                <div>
-                  <label htmlFor="event-date-input">Date* :</label>
-                  <input 
-                    type="date" 
-                    id="event-date-input"
-                    value={date} 
-                    onChange={(e) => setDate(e.target.value)} 
-                    onClick={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    onFocus={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    style={{ cursor: 'pointer' }}
-                    required 
-                  />
-                </div>
-                <div>
-                  <label htmlFor="event-date-end-input">Date fin (optionnel) :</label>
-                  <input 
-                    type="date" 
-                    id="event-date-end-input"
-                    value={dateEnd} 
-                    onChange={(e) => setDateEnd(e.target.value)} 
-                    onClick={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    onFocus={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    style={{ cursor: 'pointer' }}
-                  />
-                </div>
-              </div>
-
-              {/* 4 & 5. Heure de début, Heure de fin & Temps d'effort */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '12px' }}>
-                <div>
-                  <label htmlFor="event-start-time-input">Heure de début :</label>
-                  <input 
-                    type="time" 
-                    id="event-start-time-input"
-                    value={startTime} 
-                    onChange={(e) => setStartTime(e.target.value)} 
-                    onClick={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    onFocus={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    style={{ cursor: 'pointer', marginBottom: '6px' }}
-                    required 
-                  />
-                  {/* Suggestions rapides horaires */}
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                    {['18:30', '19:00', '19:30', '20:00', '20:30', '21:00'].map(t => (
+                  {user?.role === 'admin' ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                       <button
-                        key={t}
                         type="button"
-                        onClick={() => setStartTime(t)}
+                        onClick={() => {
+                          setFormScope('club');
+                          setVisibilityType('club');
+                          setFormTeamIds([]);
+                        }}
                         style={{
-                          padding: '2px 5px',
-                          fontSize: '0.72rem',
-                          borderRadius: '4px',
-                          border: startTime === t ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
-                          background: startTime === t ? 'rgba(59, 130, 246, 0.25)' : 'var(--input-bg)',
-                          color: startTime === t ? 'var(--primary-color)' : 'var(--text-secondary)',
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          border: formScope === 'club' ? '2px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                          background: formScope === 'club' ? 'rgba(59, 130, 246, 0.2)' : 'var(--input-bg)',
+                          color: formScope === 'club' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                          fontWeight: formScope === 'club' ? 700 : 500,
+                          fontSize: '0.9rem',
                           cursor: 'pointer'
                         }}
                       >
-                        {t}
+                        🏛️ Timeline Club
                       </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="event-end-time-input">Heure de fin :</label>
-                  <input 
-                    type="time" 
-                    id="event-end-time-input"
-                    value={endTime} 
-                    onChange={(e) => setEndTime(e.target.value)} 
-                    onClick={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    onFocus={(e) => {
-                      try { (e.currentTarget as any).showPicker?.(); } catch {}
-                    }}
-                    style={{ cursor: 'pointer', marginBottom: '6px' }}
-                  />
-                  {/* Suggestions rapides horaires fin */}
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                    {['20:00', '20:30', '21:00', '21:30', '22:00', '22:30'].map(t => (
                       <button
-                        key={t}
                         type="button"
-                        onClick={() => setEndTime(t)}
+                        onClick={() => {
+                          setFormScope('team');
+                          // Par défaut sur Hors Club : visible par tout le club (utilisateurs connectés)
+                          setVisibilityType('club');
+                        }}
                         style={{
-                          padding: '2px 5px',
-                          fontSize: '0.72rem',
-                          borderRadius: '4px',
-                          border: endTime === t ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
-                          background: endTime === t ? 'rgba(59, 130, 246, 0.25)' : 'var(--input-bg)',
-                          color: endTime === t ? 'var(--primary-color)' : 'var(--text-secondary)',
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          border: formScope === 'team' ? '2px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                          background: formScope === 'team' ? 'rgba(59, 130, 246, 0.2)' : 'var(--input-bg)',
+                          color: formScope === 'team' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                          fontWeight: formScope === 'team' ? 700 : 500,
+                          fontSize: '0.9rem',
                           cursor: 'pointer'
                         }}
                       >
-                        {t}
+                        🏃 Timeline Hors Club
                       </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '12px' }}>
-                <label htmlFor="event-effort-duration">Temps de sport / effort (min) :</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <input 
-                    type="number" 
-                    id="event-effort-duration"
-                    value={effortDuration} 
-                    onChange={(e) => setEffortDuration(e.target.value)} 
-                    placeholder="Laisser vide = durée totale"
-                    style={{ width: '100%', marginBottom: 0 }}
-                  />
-                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>minutes</span>
-                </div>
-              </div>
-
-              {/* 6. Qui peut voir l'événement */}
-              <div style={{ marginBottom: '12px' }}>
-                <label htmlFor="event-visibility-select">Qui peut voir cet événement ? :</label>
-                <select
-                  id="event-visibility-select"
-                  value={visibilityType === 'team' && formTeamIds[0] ? `team_${formTeamIds[0]}` : visibilityType}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val.startsWith('team_')) {
-                      const teamId = val.replace('team_', '');
-                      setVisibilityType('team');
-                      setFormTeamIds([teamId]);
-                    } else {
-                      setVisibilityType(val as any);
-                      if (val === 'club') {
-                        setFormTeamIds([]);
-                      }
-                    }
-                  }}
-                  style={{ width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--input-bg)', border: '1px solid var(--surface-border)', color: 'var(--input-color)', fontSize: '0.9rem' }}
-                >
-                  {(user?.role === 'admin' || activeTab === 'club') && (
-                    <option value="club">🏛️ Tout le club</option>
-                  )}
-                  {(myTeams.length > 0 ? myTeams : data.teams).map(t => (
-                    <option key={t.id_equipe} value={`team_${t.id_equipe}`}>
-                      🏃 {t.name}
-                    </option>
-                  ))}
-                  <option value="coaches">🧢 Mes coachs</option>
-                  <option value="me">🔒 Uniquement moi</option>
-                  <option value="manual">👥 Sélection manuelle...</option>
-                </select>
-                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontStyle: 'italic', margin: '4px 0 0 0', lineHeight: '1.3' }}>
-                  💡 Les statistiques de cet événement ne seront comptabilisées que pour les personnes autorisées à le voir.
-                </p>
-              </div>
-
-              {visibilityType === 'manual' && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label>Joueurs autorisés à voir l'événement :</label>
-                  <input
-                    ref={manualSearchInputRef}
-                    type="search"
-                    placeholder="🔍 Saisie rapide des joueurs..."
-                    value={manualVisibilityQuery}
-                    onChange={(e) => setManualVisibilityQuery(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: '6px',
+                    </div>
+                  ) : (
+                    <div style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
                       background: 'var(--input-bg)',
                       border: '1px solid var(--surface-border)',
                       color: 'var(--text-primary)',
-                      fontSize: '0.88rem',
-                      marginBottom: '8px'
-                    }}
-                  />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', background: 'var(--list-bg)', borderRadius: '8px', border: '1px solid var(--surface-border)', maxHeight: '160px', overflowY: 'auto', marginBottom: '12px' }}>
-                    {data.players
-                      .filter(p => p.id !== user?.playerId)
-                      .filter(p => {
-                        if (!manualVisibilityQuery.trim()) return true;
-                        const q = manualVisibilityQuery.toLowerCase().trim();
-                        const name = `${p.firstName} ${p.lastName || ''} ${shortNamesMap[p.id] || ''}`.toLowerCase();
-                        return name.includes(q);
-                      })
-                      .map(p => {
-                        const isChecked = visibilityUserIds.includes(p.id);
-                        return (
-                          <label 
-                            key={p.id} 
-                            style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', color: 'var(--text-primary)', fontSize: '0.9rem' }}
-                            onClick={() => selectManualSearchInput()}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => {
-                                if (isChecked) {
-                                  setVisibilityUserIds(visibilityUserIds.filter(id => id !== p.id));
-                                } else {
-                                  setVisibilityUserIds([...visibilityUserIds, p.id]);
-                                }
-                                selectManualSearchInput();
-                              }}
-                              style={{ width: '16px', height: '16px', margin: 0 }}
-                            />
-                            {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}
-                          </label>
-                        );
-                      })}
-                  </div>
+                      fontSize: '0.9rem',
+                      fontWeight: 600
+                    }}>
+                      🏃 Timeline Hors Club
+                    </div>
+                  )}
                 </div>
-              )}
-
-              {/* 7. Lieu */}
-              <div style={{ marginBottom: '12px' }}>
-                <label htmlFor="event-lieu-input">Lieu (optionnel) :</label>
-                <input 
-                  type="text" 
-                  id="event-lieu-input"
-                  value={lieu} 
-                  onChange={(e) => setLieu(e.target.value)} 
-                  maxLength={100} 
-                />
               </div>
 
-              {formScope === 'club' && user?.role === 'admin' && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label>Équipes conviées (optionnel) :</label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', background: 'var(--list-bg)', borderRadius: '8px', border: '1px solid var(--surface-border)', maxHeight: '120px', overflowY: 'auto', marginBottom: '12px' }}>
+              {/* BLOC 2 : DATES, HORAIRES & TEMPS DE SPORT */}
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--surface-border)',
+                borderRadius: '14px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px'
+              }}>
+                {/* 3. Date début & Date fin */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div>
+                    <label htmlFor="event-date-input" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Date début* :</label>
+                    <input 
+                      type="date" 
+                      id="event-date-input"
+                      value={date} 
+                      onChange={(e) => setDate(e.target.value)} 
+                      onClick={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      onFocus={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      style={{ cursor: 'pointer', marginBottom: 0 }}
+                      required 
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="event-date-end-input">Date fin (optionnel) :</label>
+                    <input 
+                      type="date" 
+                      id="event-date-end-input"
+                      value={dateEnd} 
+                      onChange={(e) => setDateEnd(e.target.value)} 
+                      onClick={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      onFocus={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      style={{ cursor: 'pointer', marginBottom: 0 }}
+                    />
+                  </div>
+                </div>
+
+                {/* 4. Heure début & [Heure fin / Durée] */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div>
+                    <label htmlFor="event-start-time-input" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Heure début* :</label>
+                    <input 
+                      type="time" 
+                      id="event-start-time-input"
+                      value={startTime} 
+                      onChange={(e) => handleStartTimeChange(e.target.value)} 
+                      onClick={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      onFocus={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      style={{ cursor: 'pointer', marginBottom: 0 }}
+                      required 
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="event-end-time-input" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Heure fin :</label>
+                    <input 
+                      type="time" 
+                      id="event-end-time-input"
+                      value={endTime} 
+                      onChange={(e) => handleEndTimeChange(e.target.value)} 
+                      onClick={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      onFocus={(e) => {
+                        try { (e.currentTarget as any).showPicker?.(); } catch {}
+                      }}
+                      style={{ cursor: 'pointer', marginBottom: 0 }}
+                    />
+                  </div>
+                </div>
+
+                {/* Durée / Temps de sport */}
+                <div>
+                  <label htmlFor="event-effort-duration" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                    Durée / Temps de sport (minutes) :
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+                    <input 
+                      type="number" 
+                      id="event-effort-duration"
+                      value={effortDuration} 
+                      onChange={(e) => handleDurationChange(e.target.value)} 
+                      placeholder="Ex: 45, 60, 90..."
+                      min={1}
+                      style={{ width: '100%', marginBottom: 0 }}
+                    />
+                    <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>min</span>
+                  </div>
+
+                  {/* Pastilles de durée prédéfinies */}
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {[
+                      { label: '30 min', val: '30' },
+                      { label: '45 min', val: '45' },
+                      { label: '1h (60m)', val: '60' },
+                      { label: '1h15 (75m)', val: '75' },
+                      { label: '1h30 (90m)', val: '90' },
+                      { label: '2h (120m)', val: '120' }
+                    ].map(d => {
+                      const isActive = effortDuration === d.val;
+                      return (
+                        <button
+                          key={d.val}
+                          type="button"
+                          onClick={() => handleDurationChange(d.val)}
+                          style={{
+                            padding: '5px 10px',
+                            fontSize: '0.78rem',
+                            fontWeight: isActive ? 600 : 500,
+                            borderRadius: '8px',
+                            border: isActive ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                            background: isActive ? 'rgba(59, 130, 246, 0.25)' : 'var(--input-bg)',
+                            color: isActive ? 'var(--primary-color)' : 'var(--text-secondary)',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {d.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Warning si l'heure de fin ou la date de fin est incohérente */}
+                {timeWarning && (
+                  <div style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(245, 158, 11, 0.15)',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    color: '#fbbf24',
+                    fontSize: '0.86rem',
+                    fontWeight: 500,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px'
+                  }}>
+                    <span>⚠️</span>
+                    <span>{timeWarning}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* BLOC 3 : LIEU, COMMENTAIRE & LIEN VIDÉO */}
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--surface-border)',
+                borderRadius: '14px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '14px'
+              }}>
+                {/* 5. Lieu & Lien de localisation */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
+                  <div>
+                    <label htmlFor="event-lieu-input">📍 Lieu (optionnel) :</label>
+                    <input 
+                      type="text" 
+                      id="event-lieu-input"
+                      value={lieu} 
+                      onChange={(e) => setLieu(e.target.value)} 
+                      placeholder="Ex: Piscine de Fontenay, Parc..."
+                      maxLength={100}
+                      style={{ marginBottom: 0 }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="event-lieu-link-input">🔗 Lien du lieu / Google Maps (optionnel) :</label>
+                    <input 
+                      type="url" 
+                      id="event-lieu-link-input"
+                      value={lieuLink} 
+                      onChange={(e) => setLieuLink(e.target.value)} 
+                      placeholder="https://maps.app.goo.gl/..."
+                      style={{ marginBottom: 0 }}
+                    />
+                  </div>
+                </div>
+
+                {/* 6. Commentaire & Lien vidéo */}
+                <div>
+                  <label htmlFor="event-comment-textarea">💬 Commentaire (programme / infos) :</label>
+                  <textarea 
+                    id="event-comment-textarea"
+                    value={commentaire} 
+                    onChange={(e) => setCommentaire(e.target.value)} 
+                    rows={3}
+                    placeholder="Programme de la séance, consignes, liens..."
+                    style={{ marginBottom: 0 }}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="event-video-link-input">🎬 Lien vidéo (optionnel) :</label>
+                  <input 
+                    type="url" 
+                    id="event-video-link-input"
+                    value={videoLink} 
+                    onChange={(e) => setVideoLink(e.target.value)} 
+                    placeholder="https://..."
+                    style={{ marginBottom: 0 }}
+                  />
+                </div>
+
+                {/* Équipes conviées */}
+                <div>
+                  <label style={{ marginBottom: '4px' }}>🤝 Équipes conviées (optionnel) :</label>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontStyle: 'italic', margin: '0 0 8px 0', lineHeight: '1.3' }}>
+                    🔔 Ce sont les personnes de ces équipes qui recevront potentiellement des notifications si on les relance.
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {data.teams.map(team => {
                       const isChecked = invitedTeamIds.includes(team.id_equipe);
                       return (
-                        <label key={team.id_equipe} style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', color: 'var(--text-primary)', fontSize: '0.9rem' }}>
+                        <label
+                          key={team.id_equipe}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            margin: 0,
+                            padding: '7px 12px',
+                            borderRadius: '10px',
+                            border: isChecked ? '1px solid var(--primary-color)' : '1px solid var(--surface-border)',
+                            background: isChecked ? 'rgba(59, 130, 246, 0.2)' : 'var(--input-bg)',
+                            color: isChecked ? 'var(--text-primary)' : 'var(--text-secondary)',
+                            fontWeight: isChecked ? 600 : 500,
+                            fontSize: '0.88rem',
+                            cursor: 'pointer'
+                          }}
+                        >
                           <input 
                             type="checkbox"
                             checked={isChecked}
@@ -1315,7 +1760,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                                 setInvitedTeamIds([...invitedTeamIds, team.id_equipe]);
                               }
                             }}
-                            style={{ width: '16px', height: '16px', margin: 0 }}
+                            style={{ width: '16px', height: '16px', margin: 0, cursor: 'pointer' }}
                           />
                           {team.name}
                         </label>
@@ -1323,87 +1768,186 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     })}
                   </div>
                 </div>
-              )}
-
-              {/* 8. Commentaire */}
-              <div style={{ marginBottom: '12px' }}>
-                <label htmlFor="event-comment-textarea">Commentaire (programme / info) :</label>
-                <textarea 
-                  id="event-comment-textarea"
-                  value={commentaire} 
-                  onChange={(e) => setCommentaire(e.target.value)} 
-                  rows={3}
-                  placeholder="Insérer du texte ou des liens..."
-                />
               </div>
 
-              {/* 9. Lien vidéo */}
-              <div style={{ marginBottom: '12px' }}>
-                <label htmlFor="event-video-link-input">Lien vidéo (optionnel) :</label>
-                <input 
-                  type="url" 
-                  id="event-video-link-input"
-                  value={videoLink} 
-                  onChange={(e) => setVideoLink(e.target.value)} 
-                  placeholder="https://example.com/video"
-                />
-              </div>
+              {/* BLOC 4 : VISIBILITÉ, ÉQUIPES & RÉCURRENCE */}
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--surface-border)',
+                borderRadius: '14px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px'
+              }}>
+                {/* 7. Qui peut voir cet événement (Uniquement sur la Timeline Hors Club) */}
+                {formScope === 'team' && (
+                  <div>
+                    <label htmlFor="event-visibility-select" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                      👁️ Qui peut voir cet événement ?
+                    </label>
+                    <select
+                      id="event-visibility-select"
+                      value={visibilityType === 'team' && formTeamIds[0] ? `team_${formTeamIds[0]}` : visibilityType}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.startsWith('team_')) {
+                          const teamId = val.replace('team_', '');
+                          setVisibilityType('team');
+                          setFormTeamIds([teamId]);
+                        } else {
+                          setVisibilityType(val as any);
+                          if (val === 'club') {
+                            setFormTeamIds([]);
+                          }
+                        }
+                      }}
+                      style={{ width: '100%', marginBottom: 0 }}
+                    >
+                      <option value="club">🏛️ Tout le club (utilisateurs connectés)</option>
+                      {(myTeams.length > 0 ? myTeams : data.teams).map(t => (
+                        <option key={t.id_equipe} value={`team_${t.id_equipe}`}>
+                          🏃 Équipe {t.name}
+                        </option>
+                      ))}
+                      <option value="coaches">🧢 Mes coachs</option>
+                      <option value="me">🔒 Uniquement moi</option>
+                      <option value="manual">👥 Sélection manuelle...</option>
+                    </select>
+                    <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontStyle: 'italic', margin: '6px 0 0 0', lineHeight: '1.3' }}>
+                      💡 Les statistiques de cet événement ne seront comptabilisées que pour les personnes autorisées à le voir.
+                    </p>
 
-              {/* Options secondaires */}
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: 0 }}>
+                    {visibilityType === 'manual' && (
+                      <div style={{ marginTop: '12px' }}>
+                        <label>Joueurs autorisés à voir l'événement :</label>
+                        <input
+                          ref={manualSearchInputRef}
+                          type="search"
+                          placeholder="🔍 Saisie rapide des joueurs..."
+                          value={manualVisibilityQuery}
+                          onChange={(e) => setManualVisibilityQuery(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '6px',
+                            background: 'var(--input-bg)',
+                            border: '1px solid var(--surface-border)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.88rem',
+                            marginBottom: '8px'
+                          }}
+                        />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', background: 'var(--list-bg)', borderRadius: '8px', border: '1px solid var(--surface-border)', maxHeight: '160px', overflowY: 'auto' }}>
+                          {data.players
+                            .filter(p => p.id !== user?.playerId)
+                            .filter(p => {
+                              if (!manualVisibilityQuery.trim()) return true;
+                              const q = manualVisibilityQuery.toLowerCase().trim();
+                              const name = `${p.firstName} ${p.lastName || ''} ${shortNamesMap[p.id] || ''}`.toLowerCase();
+                              return name.includes(q);
+                            })
+                            .map(p => {
+                              const isChecked = visibilityUserIds.includes(p.id);
+                              return (
+                                <label 
+                                  key={p.id} 
+                                  style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', color: 'var(--text-primary)', fontSize: '0.9rem' }}
+                                  onClick={() => selectManualSearchInput()}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => {
+                                      if (isChecked) {
+                                        setVisibilityUserIds(visibilityUserIds.filter(id => id !== p.id));
+                                      } else {
+                                        setVisibilityUserIds([...visibilityUserIds, p.id]);
+                                      }
+                                      selectManualSearchInput();
+                                    }}
+                                    style={{ width: '16px', height: '16px', margin: 0 }}
+                                  />
+                                  {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`}
+                                </label>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 8. Case à cocher : Permettre de générer des équipes */}
+                <label style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: allowTeamGeneration ? 'rgba(59, 130, 246, 0.12)' : 'var(--input-bg)',
+                  border: allowTeamGeneration ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid var(--surface-border)',
+                  cursor: 'pointer',
+                  margin: 0
+                }}>
+                  <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
+                    👥 Permettre de générer des équipes
+                  </span>
                   <input 
                     type="checkbox"
                     checked={allowTeamGeneration}
                     onChange={(e) => setAllowTeamGeneration(e.target.checked)}
-                    style={{ width: '16px', height: '16px', margin: 0 }}
+                    style={{ width: '20px', height: '20px', margin: 0, cursor: 'pointer' }}
                   />
-                  <span>Permettre de générer des équipes</span>
                 </label>
+
+                {/* 9. Récurrence */}
+                {!editingEventId && (
+                  <div>
+                    <label htmlFor="event-recurrence-select">🔁 Récurrence :</label>
+                    <select 
+                      id="event-recurrence-select"
+                      value={recurrence} 
+                      onChange={(e) => setRecurrence(e.target.value)}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <option value="none">Aucune (événement unique)</option>
+                      <option value="weekly">Chaque semaine</option>
+                      <option value="biweekly">Toutes les 2 semaines</option>
+                    </select>
+
+                    {recurrence !== 'none' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginTop: '12px' }}>
+                        <div>
+                          <label htmlFor="recurrence-count-input">Nb d'occurrences :</label>
+                          <input 
+                            type="number" 
+                            id="recurrence-count-input"
+                            value={recurrenceCount} 
+                            onChange={(e) => handleRecurrenceCountChange(e.target.value)} 
+                            min={1} 
+                            max={52}
+                            style={{ marginBottom: 0 }}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="recurrence-end-date-input">Date de fin :</label>
+                          <input 
+                            type="date" 
+                            id="recurrence-end-date-input"
+                            value={recurrenceEndDate} 
+                            onChange={(e) => handleRecurrenceEndDateChange(e.target.value)}
+                            style={{ marginBottom: 0 }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* 10. Récurrence */}
-              {!editingEventId && (
-                <>
-                  <label htmlFor="event-recurrence-select">Récurrence :</label>
-                  <select 
-                    id="event-recurrence-select"
-                    value={recurrence} 
-                    onChange={(e) => setRecurrence(e.target.value)}
-                  >
-                    <option value="none">Aucune</option>
-                    <option value="weekly">Chaque semaine</option>
-                    <option value="biweekly">Toutes les 2 semaines</option>
-                  </select>
-
-                  {recurrence !== 'none' && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginTop: '8px' }}>
-                      <div>
-                        <label htmlFor="recurrence-count-input">Nb d'occurrences :</label>
-                        <input 
-                          type="number" 
-                          id="recurrence-count-input"
-                          value={recurrenceCount} 
-                          onChange={(e) => handleRecurrenceCountChange(e.target.value)} 
-                          min={1} 
-                          max={52} 
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="recurrence-end-date-input">Date de fin :</label>
-                        <input 
-                          type="date" 
-                          id="recurrence-end-date-input"
-                          value={recurrenceEndDate} 
-                          onChange={(e) => handleRecurrenceEndDateChange(e.target.value)} 
-                        />
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div className="buttons-row" style={{ marginTop: '16px' }}>
+              <div className="buttons-row" style={{ marginTop: '6px' }}>
                 {editingEventId && (user?.role === 'admin' || (user?.playerId && data.events.find(ev => ev.id === editingEventId)?.creatorId === user.playerId)) && (
                   <button 
                     type="button" 

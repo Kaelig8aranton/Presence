@@ -1852,6 +1852,29 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClo
           {(isMatchBased || sportDuration !== totalDuration) && (
             <div>🚗 Investissement perso : <b>{formatMinutes(personalDuration)}</b></div>
           )}
+          {(event.lieu || event.lieuLink) && (() => {
+            const rawUrl = event.lieuLink?.trim();
+            const safeUrl = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`) : undefined;
+            const label = event.lieu || 'Localisation';
+            return (
+              <div style={{ marginTop: '4px' }}>
+                📍 Lieu :{' '}
+                {safeUrl ? (
+                  <a
+                    href={safeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: '#60a5fa', fontWeight: 'bold', textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                    title="Ouvrir la localisation (Google Maps)"
+                  >
+                    {label}
+                  </a>
+                ) : (
+                  <b>{label}</b>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Section Matchs pour tournois et championnats */}
