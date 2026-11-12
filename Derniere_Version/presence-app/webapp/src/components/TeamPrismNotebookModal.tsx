@@ -429,7 +429,11 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
   }, []);
 
   const faceWidth = useMemo(() => {
