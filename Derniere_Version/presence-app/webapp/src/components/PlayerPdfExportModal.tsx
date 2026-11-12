@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, FileDown, Calendar, Check, Users } from 'lucide-react';
+import { X, FileDown, Calendar } from 'lucide-react';
 import {
   downloadPlayerNotebookPdf,
   computeActivityBreakdownForRange,
@@ -51,37 +51,17 @@ function getCurrentSeasonStartIso(todayIso: string): string {
 }
 
 export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
-  playerId,
   playerFirstName,
   playerLastName,
   teamName,
   sessions,
-  allPlayers,
   onClose
 }) => {
   const todayIso = useMemo(() => getTodayIso(), []);
 
-  // Permet de changer de joueur directement dans la modale pour enchaîner les téléchargements
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string>(playerId || '__initial__');
-  const [downloadCount, setDownloadCount] = useState<number>(0);
-  const [lastDownloadedLabel, setLastDownloadedLabel] = useState<string | null>(null);
-
-  const activeCandidate = useMemo(() => {
-    if (allPlayers && allPlayers.length > 0 && selectedPlayerId !== '__initial__') {
-      const found = allPlayers.find(p => p.id === selectedPlayerId);
-      if (found) return found;
-    }
-    return {
-      id: playerId || '__initial__',
-      firstName: playerFirstName,
-      lastName: playerLastName,
-      sessions
-    };
-  }, [allPlayers, selectedPlayerId, playerId, playerFirstName, playerLastName, sessions]);
-
   // Première et dernière date disponibles dans l'historique du joueur sélectionné
   const { earliestDateIso, latestDateIso } = useMemo(() => {
-    const dates = activeCandidate.sessions
+    const dates = sessions
       .map(s => s.date)
       .filter(Boolean)
       .sort();
@@ -89,19 +69,18 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
       earliestDateIso: dates[0] || shiftDaysIso(todayIso, -30),
       latestDateIso: dates[dates.length - 1] || todayIso
     };
-  }, [activeCandidate.sessions, todayIso]);
+  }, [sessions, todayIso]);
 
   const [preset, setPreset] = useState<'7d' | '30d' | '90d' | 'season' | 'all' | 'custom'>('all');
   const [startDate, setStartDate] = useState<string>(earliestDateIso);
   const [endDate, setEndDate] = useState<string>(todayIso >= latestDateIso ? todayIso : latestDateIso);
 
-  // Si on est sur le preset "Tout l'historique" et qu'on change de joueur, ajuster automatiquement la borne de début
   useEffect(() => {
     if (preset === 'all') {
       setStartDate(earliestDateIso);
       setEndDate(todayIso >= latestDateIso ? todayIso : latestDateIso);
     }
-  }, [earliestDateIso, latestDateIso, todayIso, preset, activeCandidate.id]);
+  }, [earliestDateIso, latestDateIso, todayIso, preset]);
 
   const applyPreset = (p: '7d' | '30d' | '90d' | 'season' | 'all') => {
     setPreset(p);
@@ -125,12 +104,12 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
   };
 
   const filteredSessions = useMemo(() => {
-    return activeCandidate.sessions.filter(s => {
+    return sessions.filter(s => {
       if (startDate && s.date < startDate) return false;
       if (endDate && s.date > endDate) return false;
       return true;
     });
-  }, [activeCandidate.sessions, startDate, endDate]);
+  }, [sessions, startDate, endDate]);
 
   const breakdown = useMemo(() => {
     return computeActivityBreakdownForRange(filteredSessions, startDate, endDate);
@@ -144,15 +123,16 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
   const handleDownload = (e: React.FormEvent) => {
     e.preventDefault();
     downloadPlayerNotebookPdf({
-      playerFirstName: activeCandidate.firstName,
-      playerLastName: activeCandidate.lastName,
+      playerFirstName,
+      playerLastName,
       teamName,
-      sessions: activeCandidate.sessions,
+      sessions,
       startDate,
       endDate
     });
-    setDownloadCount(c => c + 1);
-    setLastDownloadedLabel(`${activeCandidate.firstName} ${activeCandidate.lastName || ''}`.trim());
+    window.setTimeout(() => {
+      onClose();
+    }, 60);
   };
 
   return createPortal(
@@ -189,7 +169,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FileDown size={20} style={{ color: '#34d399' }} />
             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-              Extraire le PDF — {activeCandidate.firstName} {activeCandidate.lastName || ''}
+              Extraire le PDF — {playerFirstName} {playerLastName || ''}
             </h3>
           </div>
           <button
@@ -209,51 +189,6 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
         </div>
 
         <form onSubmit={handleDownload}>
-          {/* Sélecteur rapide de joueur si ouvert depuis une équipe (pour enchaîner plusieurs joueurs sans fermer) */}
-          {allPlayers && allPlayers.length > 1 && (
-            <div style={{ marginBottom: '14px' }}>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  color: '#94a3b8',
-                  textTransform: 'uppercase',
-                  marginBottom: '6px'
-                }}
-              >
-                <Users size={13} /> Joueur à exporter
-              </label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                {allPlayers.map(p => {
-                  const isSel = p.id === activeCandidate.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setSelectedPlayerId(p.id)}
-                      style={{
-                        padding: '4px 9px',
-                        borderRadius: '999px',
-                        fontSize: '0.74rem',
-                        fontWeight: isSel ? 700 : 500,
-                        background: isSel ? 'var(--primary-color)' : 'rgba(30, 41, 59, 0.85)',
-                        color: isSel ? '#fff' : '#cbd5e1',
-                        border: isSel ? '1px solid #60a5fa' : '1px solid rgba(148, 163, 184, 0.22)',
-                        cursor: 'pointer',
-                        margin: 0
-                      }}
-                    >
-                      {p.firstName} ({p.sessions.length})
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {/* Raccourcis de période */}
           <div style={{ marginBottom: '14px' }}>
             <label
@@ -452,28 +387,6 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
             )}
           </div>
 
-          {lastDownloadedLabel && (
-            <div
-              style={{
-                marginBottom: '12px',
-                padding: '8px 12px',
-                borderRadius: '8px',
-                background: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid rgba(16, 185, 129, 0.4)',
-                color: '#6ee7b7',
-                fontSize: '0.78rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <Check size={15} />
-              <span>
-                PDF de <strong>{lastDownloadedLabel}</strong> téléchargé ({downloadCount}) ! Vous pouvez choisir une autre période ou un autre joueur pour en télécharger un nouveau.
-              </span>
-            </div>
-          )}
-
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
             <button
               type="button"
@@ -489,7 +402,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                 margin: 0
               }}
             >
-              Fermer
+              Annuler
             </button>
             <button
               type="submit"
