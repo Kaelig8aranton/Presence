@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import type { EventData } from '../types';
@@ -233,6 +234,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
   const [showAbsentSeriesModal, setShowAbsentSeriesModal] = useState(false);
   const absentTimerRef = useRef<any>(null);
   const isLongPressRef = useRef(false);
+  const absentTouchStartPos = useRef<{ x: number; y: number } | null>(null);
+  const absentMovedRef = useRef(false);
 
   // Future events matching the same title/type
   const matchingFutureEvents = data.events.filter(ev => {
@@ -243,16 +246,50 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
 
   const nextFutureEvents = matchingFutureEvents.filter(ev => ev.id !== event.id);
 
-  const handleAbsentTouchStart = () => {
+  const handleAbsentCancel = () => {
+    absentMovedRef.current = true;
+    if (absentTimerRef.current) {
+      clearTimeout(absentTimerRef.current);
+      absentTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const onAnyScroll = () => {
+      if (absentTimerRef.current) {
+        handleAbsentCancel();
+      }
+    };
+    window.addEventListener('scroll', onAnyScroll, true);
+    return () => window.removeEventListener('scroll', onAnyScroll, true);
+  }, []);
+
+  const handleAbsentTouchStart = (e: React.MouseEvent | React.TouchEvent) => {
     isLongPressRef.current = false;
+    absentMovedRef.current = false;
+    if ('touches' in e && e.touches.length > 0) {
+      absentTouchStartPos.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else {
+      absentTouchStartPos.current = null;
+    }
     if (absentTimerRef.current) clearTimeout(absentTimerRef.current);
     absentTimerRef.current = setTimeout(() => {
+      if (absentMovedRef.current) return;
       isLongPressRef.current = true;
       if (window.navigator?.vibrate) {
         try { window.navigator.vibrate(50); } catch {}
       }
       setShowAbsentSeriesModal(true);
-    }, 500);
+    }, 550);
+  };
+
+  const handleAbsentTouchMove = (e: React.TouchEvent) => {
+    if (!absentTouchStartPos.current || e.touches.length === 0) return;
+    const dx = e.touches[0].clientX - absentTouchStartPos.current.x;
+    const dy = e.touches[0].clientY - absentTouchStartPos.current.y;
+    if (Math.hypot(dx, dy) > 8) {
+      handleAbsentCancel();
+    }
   };
 
   const handleAbsentTouchEnd = (e: React.MouseEvent | React.TouchEvent) => {
@@ -260,15 +297,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
       clearTimeout(absentTimerRef.current);
       absentTimerRef.current = null;
     }
-    if (!isLongPressRef.current) {
+    if (!isLongPressRef.current && !absentMovedRef.current) {
       handleRsvpChange(e as any, 'absent');
-    }
-  };
-
-  const handleAbsentCancel = () => {
-    if (absentTimerRef.current) {
-      clearTimeout(absentTimerRef.current);
-      absentTimerRef.current = null;
     }
   };
 
@@ -307,7 +337,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
 
   const renderAbsentSeriesModal = () => {
     if (!showAbsentSeriesModal) return null;
-    return (
+    return createPortal(
       <div 
         style={{
           position: 'fixed',
@@ -315,12 +345,13 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
           left: 0,
           right: 0,
           bottom: 0,
-          background: 'rgba(0, 0, 0, 0.7)',
-          backdropFilter: 'blur(4px)',
+          background: 'rgba(2, 6, 23, 0.82)',
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          zIndex: 99999,
+          zIndex: 999999,
           padding: '16px'
         }}
         onClick={(e) => {
@@ -330,13 +361,13 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
       >
         <div 
           style={{
-            background: 'var(--modal-bg)',
-            border: '1px solid var(--surface-border)',
+            background: '#1e293b',
+            border: '1px solid rgba(148, 163, 184, 0.35)',
             borderRadius: '16px',
             padding: '24px',
             maxWidth: '440px',
             width: '100%',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
+            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.75)',
             display: 'flex',
             flexDirection: 'column',
             gap: '16px'
@@ -491,7 +522,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
             Annuler
           </button>
         </div>
-      </div>
+      </div>,
+      document.body
     );
   };
 
@@ -818,12 +850,15 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
                 onMouseUp={handleAbsentTouchEnd}
                 onMouseLeave={handleAbsentCancel}
                 onTouchStart={handleAbsentTouchStart}
+                onTouchMove={handleAbsentTouchMove}
                 onTouchEnd={handleAbsentTouchEnd}
                 onTouchCancel={handleAbsentCancel}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setShowAbsentSeriesModal(true);
+                  if (!absentMovedRef.current && (e.nativeEvent as PointerEvent)?.pointerType === 'mouse') {
+                    setShowAbsentSeriesModal(true);
+                  }
                 }}
                 title="Clic: absent cette séance / Appui long: options de série"
                 style={{
@@ -1133,12 +1168,15 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onClick, viewMode =
               onMouseUp={handleAbsentTouchEnd}
               onMouseLeave={handleAbsentCancel}
               onTouchStart={handleAbsentTouchStart}
+              onTouchMove={handleAbsentTouchMove}
               onTouchEnd={handleAbsentTouchEnd}
               onTouchCancel={handleAbsentCancel}
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setShowAbsentSeriesModal(true);
+                if (!absentMovedRef.current && (e.nativeEvent as PointerEvent)?.pointerType === 'mouse') {
+                  setShowAbsentSeriesModal(true);
+                }
               }}
               title="Clic: absent cette séance / Appui long: absent toute la série"
               style={{

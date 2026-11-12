@@ -2806,8 +2806,8 @@ app.get('/api/database/download', authenticateToken, requireAdmin, async (req, r
         await tempDb.run("UPDATE users SET password_hash = ''");
         await tempDb.run("UPDATE players SET note = NULL");
       }
-      // On retire systématiquement la clé VAPID privée de l'export
-      await tempDb.run("DELETE FROM settings WHERE key = 'vapid_private_key'");
+      // On retire systématiquement la clé VAPID privée et la clé API IA de l'export
+      await tempDb.run("DELETE FROM settings WHERE key IN ('vapid_private_key', 'ai_notebook_api_key')");
       await tempDb.close();
     } catch (dbErr) {
       if (tempDb) {
@@ -4273,6 +4273,650 @@ app.post('/api/data/delete-all', authenticateToken, requireAdmin, async (req, re
     res.json({ success: true });
   } catch (error) {
     await db.exec('ROLLBACK');
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 8. Carnet d'entraînement 3D (Training Notebook & Face Order)
+app.get('/api/notebook', async (req, res) => {
+  try {
+    const db = await getDb();
+    const rows = await db.all('SELECT * FROM training_notebook_entries ORDER BY date DESC, created_at DESC');
+    const entries = rows.map(r => ({
+      id: r.id,
+      playerId: r.player_id,
+      teamId: r.team_id || undefined,
+      date: r.date,
+      activity: r.activity,
+      duration: Number(r.duration) || 0,
+      intensity: Number(r.intensity ?? 5),
+      comment: r.comment || '',
+      createdAt: r.created_at,
+      updatedAt: r.updated_at
+    }));
+    const orderRows = await db.all('SELECT team_id, player_ids_json FROM team_face_orders');
+    const faceOrders = {};
+    for (const row of orderRows) {
+      try {
+        faceOrders[row.team_id] = JSON.parse(row.player_ids_json);
+      } catch {}
+    }
+    res.json({ entries, faceOrders });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/notebook/entries', authenticateToken, async (req, res) => {
+  try {
+    const { id, playerId, teamId, date, activity, duration, intensity, comment } = req.body;
+    if (!playerId || !date || !activity) {
+      return res.status(400).json({ error: 'Champs obligatoires manquants.' });
+    }
+    if (req.user.role !== 'admin' && req.user.playerId !== playerId) {
+      return res.status(403).json({ error: 'Vous ne pouvez modifier que votre propre carnet.' });
+    }
+    const db = await getDb();
+    const now = Date.now();
+    const entryId = id || `nb_${now}_${Math.floor(Math.random() * 100000)}`;
+    const dur = Math.max(0, parseInt(String(duration), 10) || 0);
+    const inten = Math.max(0, Math.min(10, parseInt(String(intensity ?? 5), 10)));
+    await db.run(
+      `INSERT INTO training_notebook_entries (id, player_id, team_id, date, activity, duration, intensity, comment, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [entryId, playerId, teamId || null, date, String(activity).trim(), dur, inten, comment || '', now, now]
+    );
+    res.json({
+      entry: {
+        id: entryId,
+        playerId,
+        teamId: teamId || undefined,
+        date,
+        activity: String(activity).trim(),
+        duration: dur,
+        intensity: inten,
+        comment: comment || '',
+        createdAt: now,
+        updatedAt: now
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/notebook/entries/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { date, activity, duration, intensity, comment } = req.body;
+    const db = await getDb();
+    const existing = await db.get('SELECT * FROM training_notebook_entries WHERE id = ?', [id]);
+    if (!existing) {
+      return res.status(404).json({ error: 'Séance introuvable.' });
+    }
+    if (req.user.role !== 'admin' && req.user.playerId !== existing.player_id) {
+      return res.status(403).json({ error: 'Vous ne pouvez modifier que votre propre carnet.' });
+    }
+    const now = Date.now();
+    const nextDate = date !== undefined ? date : existing.date;
+    const nextActivity = activity !== undefined ? String(activity).trim() : existing.activity;
+    const nextDuration = duration !== undefined ? Math.max(0, parseInt(String(duration), 10) || 0) : existing.duration;
+    const nextIntensity = intensity !== undefined ? Math.max(0, Math.min(10, parseInt(String(intensity), 10))) : existing.intensity;
+    const nextComment = comment !== undefined ? comment : existing.comment;
+
+    await db.run(
+      `UPDATE training_notebook_entries
+       SET date = ?, activity = ?, duration = ?, intensity = ?, comment = ?, updated_at = ?
+       WHERE id = ?`,
+      [nextDate, nextActivity, nextDuration, nextIntensity, nextComment, now, id]
+    );
+
+    res.json({
+      entry: {
+        id,
+        playerId: existing.player_id,
+        teamId: existing.team_id || undefined,
+        date: nextDate,
+        activity: nextActivity,
+        duration: nextDuration,
+        intensity: nextIntensity,
+        comment: nextComment,
+        createdAt: existing.created_at,
+        updatedAt: now
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/notebook/entries/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const db = await getDb();
+    const existing = await db.get('SELECT * FROM training_notebook_entries WHERE id = ?', [id]);
+    if (!existing) {
+      return res.status(404).json({ error: 'Séance introuvable.' });
+    }
+    if (req.user.role !== 'admin' && req.user.playerId !== existing.player_id) {
+      return res.status(403).json({ error: 'Vous ne pouvez modifier que votre propre carnet.' });
+    }
+    await db.run('DELETE FROM training_notebook_entries WHERE id = ?', [id]);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/notebook/face-order/:teamId', authenticateToken, async (req, res) => {
+  try {
+    const { teamId } = req.params;
+    const { playerIds } = req.body;
+    if (!Array.isArray(playerIds)) {
+      return res.status(400).json({ error: 'playerIds invalide.' });
+    }
+    const db = await getDb();
+    await db.run(
+      `INSERT OR REPLACE INTO team_face_orders (team_id, player_ids_json, updated_at)
+       VALUES (?, ?, ?)`,
+      [teamId, JSON.stringify(playerIds), Date.now()]
+    );
+    res.json({ success: true, playerIds });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// --- API D'IMPORT EN MASSE / IA POUR LE PRISME 3D ---
+async function getOrCreateNotebookApiKey(db) {
+  const row = await db.get("SELECT value FROM settings WHERE key = 'ai_notebook_api_key'");
+  if (row && row.value) return row.value;
+  const newKey = 'prs_ai_' + crypto.randomBytes(16).toString('hex');
+  await db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai_notebook_api_key', ?)", [newKey]);
+  return newKey;
+}
+
+async function authenticateNotebookOrApiKey(req, res, next) {
+  try {
+    const db = await getDb();
+    const validApiKey = await getOrCreateNotebookApiKey(db);
+    const authHeader = req.headers['authorization'] || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const headerApiKey = (req.headers['x-api-key'] || '').trim();
+    const queryApiKey = (req.query?.apiKey || '').trim();
+    const bodyApiKey = (req.body?.apiKey || '').trim();
+
+    if (
+      (headerApiKey && headerApiKey === validApiKey) ||
+      (queryApiKey && queryApiKey === validApiKey) ||
+      (bodyApiKey && bodyApiKey === validApiKey) ||
+      (bearerToken && bearerToken === validApiKey)
+    ) {
+      req.user = { id: 'ai_api', username: 'AI_Bulk_Importer', role: 'admin', playerId: null };
+      return next();
+    }
+
+    if (!bearerToken) {
+      return res.status(401).json({ error: 'Authentification requise (Bearer token ou X-API-Key).' });
+    }
+
+    jwt.verify(bearerToken, JWT_SECRET, (err, decoded) => {
+      if (err) return res.status(403).json({ error: 'Token ou clé API invalide.' });
+      req.user = decoded;
+      next();
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+function normalizeStr(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function resolvePlayerFromNameOrId(rawIdentifier, allPlayers, preferredTeamPlayerIds = null) {
+  if (!rawIdentifier) return null;
+  const rawTrim = String(rawIdentifier).trim();
+  const norm = normalizeStr(rawTrim);
+  if (!norm) return null;
+
+  // 1. Exact ID
+  const exactId = allPlayers.find(p => p.id === rawTrim || normalizeStr(p.id) === norm);
+  if (exactId) return exactId;
+
+  const sortWithPreferredTeam = candidates => {
+    if (!preferredTeamPlayerIds || candidates.length <= 1) return candidates[0] || null;
+    const inTeam = candidates.find(c => preferredTeamPlayerIds.has(c.id));
+    return inTeam || candidates[0];
+  };
+
+  // 2. Exact "firstName lastName"
+  const fullMatches = allPlayers.filter(p => normalizeStr(`${p.first_name} ${p.last_name || ''}`) === norm);
+  if (fullMatches.length > 0) return sortWithPreferredTeam(fullMatches);
+
+  // 3. Match "firstName + initial(s) of lastName" (ex: "Lucas J", "Léo D")
+  const initialMatches = allPlayers.filter(p => {
+    const fn = normalizeStr(p.first_name);
+    const ln = normalizeStr(p.last_name || '');
+    if (!ln) return false;
+    return norm === `${fn} ${ln.charAt(0)}` || norm === `${fn} ${ln.slice(0, 2)}`;
+  });
+  if (initialMatches.length > 0) return sortWithPreferredTeam(initialMatches);
+
+  // 4. Exact firstName match
+  const firstMatches = allPlayers.filter(p => normalizeStr(p.first_name) === norm);
+  if (firstMatches.length > 0) return sortWithPreferredTeam(firstMatches);
+
+  // 5. Partial / startsWith match (ex: "Pierre-Vithu" vs "Pierre Vithu")
+  const partialMatches = allPlayers.filter(p => {
+    const full = normalizeStr(`${p.first_name} ${p.last_name || ''}`);
+    const fn = normalizeStr(p.first_name);
+    return full.startsWith(norm) || norm.startsWith(fn);
+  });
+  if (partialMatches.length > 0) return sortWithPreferredTeam(partialMatches);
+
+  return null;
+}
+
+function parseFreeTextSessionDetails(rawText) {
+  let text = String(rawText || '').trim();
+  let date = null;
+
+  // 1. Extraire la date (#YYYY-MM-DD ou YYYY-MM-DD ou DD/MM/YYYY)
+  const isoMatch = text.match(/#?(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) {
+    date = isoMatch[1];
+    text = text.replace(isoMatch[0], ' ').trim();
+  } else {
+    const frMatch = text.match(/#?(\d{2})\/(\d{2})\/(\d{4})/);
+    if (frMatch) {
+      date = `${frMatch[3]}-${frMatch[2]}-${frMatch[1]}`;
+      text = text.replace(frMatch[0], ' ').trim();
+    }
+  }
+
+  // 2. Extraire l'activité via hashtag (#hockey, #musculation, #nage, #renfo...) ou mots-clés
+  let activity = null;
+  const tagMatches = [...text.matchAll(/#([a-zA-ZÀ-ÿ0-9_-]+)/g)];
+  for (const m of tagMatches) {
+    const tag = m[1];
+    if (!/^\d{4}/.test(tag)) {
+      activity = tag.charAt(0).toUpperCase() + tag.slice(1).toLowerCase();
+      text = text.replace(m[0], ' ').trim();
+      break;
+    }
+  }
+
+  if (!activity) {
+    const lower = normalizeStr(text);
+    if (lower.includes('hockey') || lower.includes('crosse') || lower.includes('palet')) activity = 'Hockey';
+    else if (lower.includes('nage') || lower.includes('natation') || lower.includes('aquagym') || lower.includes('palmes')) activity = 'Nage';
+    else if (lower.includes('muscu') || lower.includes('triceps') || lower.includes('jambe')) activity = 'Musculation';
+    else if (lower.includes('course') || lower.includes('footing') || lower.includes('rameur')) activity = 'Course';
+    else if (lower.includes('pompe') || lower.includes('traction') || lower.includes('renfo') || lower.includes('abdo') || lower.includes('gainage')) activity = 'Renfo';
+    else if (lower.includes('velo') || lower.includes('cyclisme')) activity = 'Vélo';
+    else activity = 'Renfo';
+  }
+
+  // 3. Extraire l'intensité (ex: "intensité 8/10", "intensité 7,5/10", "intensité 8/0")
+  let intensity = 7;
+  const intenMatch = text.match(/intensit[eé]\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:\/\s*\d+)?/i);
+  if (intenMatch) {
+    const val = parseFloat(intenMatch[1].replace(',', '.'));
+    if (!isNaN(val)) {
+      intensity = Math.max(0, Math.min(10, Math.round(val)));
+    }
+    text = text.replace(intenMatch[0], ' ').trim();
+  }
+
+  // 4. Extraire la durée totale en minutes (ex: "1h45 + 2h30", "1h30", "2h", "45min", "15min ... 15min")
+  let totalMinutes = 0;
+  const durationRegex = /(\d+)\s*h\s*(\d{1,2})|(\d+)\s*h\b|(\d+)\s*min(?:utes?)?\b/gi;
+  let dMatch;
+  while ((dMatch = durationRegex.exec(rawText)) !== null) {
+    if (dMatch[1] && dMatch[2]) {
+      totalMinutes += parseInt(dMatch[1], 10) * 60 + parseInt(dMatch[2], 10);
+    } else if (dMatch[3]) {
+      totalMinutes += parseInt(dMatch[3], 10) * 60;
+    } else if (dMatch[4]) {
+      totalMinutes += parseInt(dMatch[4], 10);
+    }
+  }
+  const duration = totalMinutes > 0 ? totalMinutes : 45;
+
+  // Nettoyer la ponctuation superflue en début/fin du commentaire
+  const comment = text
+    .replace(/\s+/g, ' ')
+    .replace(/^[,;:\s-]+|[,;:\s-]+$/g, '')
+    .trim();
+
+  return { date, activity, duration, intensity, comment };
+}
+
+function parseRawObsidianTextToSessions(rawText) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  const parsed = [];
+  let pendingPlayer = null;
+
+  for (const rawLine of lines) {
+    // Ignorer les lignes d'en-tête Markdown ou Obsidian ("Carnet", "Joueurs (57) Séance", "|---|---|")
+    if (/^(\|?\s*[-:]+\s*\|)+$/.test(rawLine)) continue;
+    if (/^joueurs\s*\(\d+\)/i.test(rawLine) || /^carnet$/i.test(rawLine)) continue;
+
+    // Cas 1 : Ligne de tableau Markdown "| Joueur | #2026-11-06 ... |" ou séparée par tabulation
+    const cleanPipe = rawLine.replace(/^\|/, '').replace(/\|$/, '').trim();
+    if (cleanPipe.includes('|') || cleanPipe.includes('\t')) {
+      const parts = cleanPipe.split(/\||\t/).map(s => s.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        if (/^joueurs/i.test(parts[0]) && /^s[eé]ance/i.test(parts[1])) continue;
+        const player = parts[0].replace(/^\[\[|\]\]$/g, '').trim();
+        const detailsText = parts.slice(1).join(' ');
+        const details = parseFreeTextSessionDetails(detailsText);
+        if (details.date) {
+          parsed.push({ player, ...details });
+          pendingPlayer = null;
+          continue;
+        }
+      }
+    }
+
+    // Cas 2 : Sur une même ligne : "<Prénom> #2026-11-06 ..."
+    const inlineMatch = rawLine.match(/^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.-]{0,24}?)\s+(#?\d{4}-\d{2}-\d{2}\b.*)$/);
+    if (inlineMatch) {
+      const player = inlineMatch[1].replace(/^\[\[|\]\]$/g, '').trim();
+      const details = parseFreeTextSessionDetails(inlineMatch[2]);
+      if (details.date) {
+        parsed.push({ player, ...details });
+        pendingPlayer = null;
+        continue;
+      }
+    }
+
+    // Cas 3 : Le prénom est sur une ligne seule, et la séance commence par #YYYY-MM-DD à la ligne suivante
+    if (/^#?\d{4}-\d{2}-\d{2}\b/.test(rawLine) && pendingPlayer) {
+      const details = parseFreeTextSessionDetails(rawLine);
+      if (details.date) {
+        parsed.push({ player: pendingPlayer, ...details });
+        pendingPlayer = null;
+        continue;
+      }
+    }
+
+    // Si la ligne ressemble à un prénom court (sans date ni chiffre long)
+    if (rawLine.length <= 28 && !/\d{4}-\d{2}-\d{2}/.test(rawLine)) {
+      pendingPlayer = rawLine.replace(/^\[\[|\]\]$/g, '').trim();
+    }
+  }
+
+  return parsed;
+}
+
+function computeServerPastSlot(dateIso, durationMins) {
+  const pad = n => String(n).padStart(2, '0');
+  const dur = Math.max(1, Math.min(1439, Number(durationMins) || 45));
+  const startTotal = dur <= 960 ? 8 * 60 : 0;
+  const endTotal = startTotal + dur;
+  return {
+    startTime: `${pad(Math.floor(startTotal / 60))}:${pad(startTotal % 60)}`,
+    endTime: `${pad(Math.floor(endTotal / 60))}:${pad(endTotal % 60)}`
+  };
+}
+
+app.get('/api/notebook/ai-info', authenticateNotebookOrApiKey, async (req, res) => {
+  try {
+    const db = await getDb();
+    const isAdmin = req.user?.role === 'admin';
+    const apiKey = isAdmin ? await getOrCreateNotebookApiKey(db) : undefined;
+    const players = await db.all('SELECT id, first_name, last_name FROM players WHERE is_deleted = 0 ORDER BY first_name ASC');
+    const playerTeams = await db.all('SELECT player_id, team_id FROM player_teams');
+    const teamCoaches = await db.all('SELECT coach_id AS player_id, team_id FROM team_coaches');
+
+    const teamsByPlayer = {};
+    for (const pt of [...playerTeams, ...teamCoaches]) {
+      if (!teamsByPlayer[pt.player_id]) teamsByPlayer[pt.player_id] = [];
+      if (!teamsByPlayer[pt.player_id].includes(pt.team_id)) {
+        teamsByPlayer[pt.player_id].push(pt.team_id);
+      }
+    }
+
+    res.json({
+      endpoint: '/api/notebook/bulk-import',
+      method: 'POST',
+      apiKey,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'X-API-Key': apiKey } : {})
+      },
+      players: players.map(p => ({
+        id: p.id,
+        firstName: p.first_name,
+        lastName: p.last_name || '',
+        fullName: `${p.first_name} ${p.last_name || ''}`.trim(),
+        teams: teamsByPlayer[p.id] || []
+      })),
+      schemaExample: {
+        teamId: 'optional_team_id',
+        sessions: [
+          {
+            player: 'Yanis',
+            date: '2026-11-06',
+            activity: 'Course',
+            duration: 45,
+            intensity: 8,
+            comment: 'marche inclinée 2km, 15min footing à 14km/h, 15min rameur, 10x20 fentes 10/15kg'
+          }
+        ]
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/notebook/bulk-import', authenticateNotebookOrApiKey, async (req, res) => {
+  try {
+    const db = await getDb();
+    const body = req.body || {};
+    const teamId = body.teamId || null;
+    const allowDuplicates = body.allowDuplicates === true;
+
+    let rawItems = [];
+    if (Array.isArray(body)) {
+      rawItems = body;
+    } else if (Array.isArray(body.sessions)) {
+      rawItems = body.sessions;
+    } else if (Array.isArray(body.entries)) {
+      rawItems = body.entries;
+    } else if (typeof body.rawText === 'string' && body.rawText.trim()) {
+      rawItems = parseRawObsidianTextToSessions(body.rawText);
+    }
+
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      return res.status(400).json({
+        error: "Aucune séance détectée. Envoyez un tableau JSON 'sessions' ou un champ texte 'rawText'."
+      });
+    }
+
+    const allPlayers = await db.all('SELECT id, first_name, last_name FROM players WHERE is_deleted = 0');
+    let preferredTeamPlayerIds = null;
+    if (teamId) {
+      const ptRows = await db.all('SELECT player_id FROM player_teams WHERE team_id = ?', [teamId]);
+      const tcRows = await db.all('SELECT coach_id FROM team_coaches WHERE team_id = ?', [teamId]);
+      preferredTeamPlayerIds = new Set([
+        ...ptRows.map(r => r.player_id),
+        ...tcRows.map(r => r.coach_id)
+      ]);
+    }
+
+    const imported = [];
+    const skipped = [];
+    const unresolvedPlayers = [];
+
+    for (let idx = 0; idx < rawItems.length; idx++) {
+      const item = rawItems[idx] || {};
+      const playerRef = item.playerId || item.player || item.playerName || item.joueur || item.name || req.user?.playerId;
+      const resolvedPlayer = resolvePlayerFromNameOrId(playerRef, allPlayers, preferredTeamPlayerIds);
+
+      if (!resolvedPlayer) {
+        unresolvedPlayers.push({
+          index: idx,
+          player: playerRef || 'Inconnu',
+          item
+        });
+        continue;
+      }
+
+      if (req.user?.role !== 'admin' && req.user?.playerId !== resolvedPlayer.id) {
+        skipped.push({
+          player: `${resolvedPlayer.first_name} ${resolvedPlayer.last_name || ''}`.trim(),
+          date: item.date || '',
+          activity: item.activity || '',
+          reason: 'Droits insuffisants pour modifier un autre joueur'
+        });
+        continue;
+      }
+
+      // Si l'élément contient une ligne brute (ex: item.seance ou item.rawText), on en extrait les infos manquantes
+      const parsedFallback =
+        item.seance || item.text || item.raw
+          ? parseFreeTextSessionDetails(item.seance || item.text || item.raw)
+          : null;
+
+      let date = String(item.date || parsedFallback?.date || '').replace(/^#/, '').trim();
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(date)) {
+        const [d, m, y] = date.split('/');
+        date = `${y}-${m}-${d}`;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const now = new Date();
+        date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      }
+
+      let activity = String(item.activity || item.activite || item.type || parsedFallback?.activity || 'Sport')
+        .replace(/^#/, '')
+        .trim();
+      if (activity) {
+        activity = activity.charAt(0).toUpperCase() + activity.slice(1);
+      }
+
+      let duration = 45;
+      if (typeof item.duration === 'number' || typeof item.duree === 'number') {
+        duration = Math.max(1, Math.round(Number(item.duration ?? item.duree)));
+      } else if (typeof item.duration === 'string' || typeof item.duree === 'string') {
+        const rawDur = String(item.duration ?? item.duree).trim();
+        if (/^\d+$/.test(rawDur)) {
+          duration = Math.max(1, parseInt(rawDur, 10));
+        } else {
+          duration = parseFreeTextSessionDetails(rawDur).duration;
+        }
+      } else if (parsedFallback?.duration) {
+        duration = parsedFallback.duration;
+      }
+
+      let intensity = 7;
+      const rawInt = item.intensity ?? item.intensite ?? parsedFallback?.intensity;
+      if (rawInt !== undefined && rawInt !== null && rawInt !== '') {
+        const parsedInt = parseFloat(String(rawInt).replace(',', '.').replace(/\/.*$/, ''));
+        if (!isNaN(parsedInt)) {
+          intensity = Math.max(0, Math.min(10, Math.round(parsedInt)));
+        }
+      }
+
+      const comment = String(item.comment ?? item.commentaire ?? item.description ?? parsedFallback?.comment ?? '').trim();
+
+      // Vérifier les doublons éventuels (même joueur, même date, même activité, même commentaire)
+      if (!allowDuplicates) {
+        const existingDup = await db.get(
+          `SELECT e.id FROM events e
+           JOIN event_attendees ea ON ea.event_id = e.id
+           WHERE e.is_deleted = 0
+             AND e.date = ?
+             AND LOWER(e.type) = LOWER(?)
+             AND COALESCE(e.commentaire, '') = ?
+             AND ea.player_id = ?
+             AND ea.attendance = 'present'
+           LIMIT 1`,
+          [date, activity, comment, resolvedPlayer.id]
+        );
+        if (existingDup) {
+          skipped.push({
+            player: `${resolvedPlayer.first_name} ${resolvedPlayer.last_name || ''}`.trim(),
+            date,
+            activity,
+            reason: 'Déjà présent'
+          });
+          continue;
+        }
+      }
+
+      const nowMs = Date.now() + idx;
+      const newEvId = `ev_nb_${nowMs}_${Math.floor(Math.random() * 100000)}_${resolvedPlayer.id}`;
+      const { startTime, endTime } = computeServerPastSlot(date, duration);
+
+      // 1. Créer l'événement dans la Timeline Hors Club (scope: 'team')
+      await db.run(
+        `INSERT INTO events (
+          id, date, date_end, start_time, end_time, type, scope, team_id,
+          recurrence, commentaire, is_canceled, is_deleted, creator_id,
+          visibility_type, effort_duration, teams_locked, allow_team_generation
+        ) VALUES (?, ?, NULL, ?, ?, ?, 'team', NULL, 'none', ?, 0, 0, ?, 'club', ?, 0, 0)`,
+        [newEvId, date, startTime, endTime, activity, comment || null, resolvedPlayer.id, duration]
+      );
+
+      // 2. Marquer le joueur présent
+      await db.run(
+        `INSERT OR REPLACE INTO event_attendees (event_id, player_id, minutes_retard, departure_time, attendance)
+         VALUES (?, ?, 0, NULL, 'present')`,
+        [newEvId, resolvedPlayer.id]
+      );
+
+      // 3. Enregistrer l'entrée de métadonnées du carnet (intensité + commentaire)
+      const metaId = `meta_${resolvedPlayer.id}_${newEvId}`;
+      await db.run(
+        `INSERT OR REPLACE INTO training_notebook_entries
+         (id, player_id, team_id, date, activity, duration, intensity, comment, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [metaId, resolvedPlayer.id, teamId, date, activity, duration, intensity, comment, nowMs, nowMs]
+      );
+
+      imported.push({
+        eventId: newEvId,
+        metaId,
+        playerId: resolvedPlayer.id,
+        playerName: `${resolvedPlayer.first_name} ${resolvedPlayer.last_name || ''}`.trim(),
+        date,
+        activity,
+        duration,
+        intensity,
+        comment
+      });
+    }
+
+    if (imported.length > 0) {
+      broadcastSSE({ type: 'DATA_UPDATED' });
+    }
+
+    res.json({
+      success: true,
+      importedCount: imported.length,
+      skippedCount: skipped.length,
+      unresolvedCount: unresolvedPlayers.length,
+      imported,
+      skipped,
+      unresolvedPlayers
+    });
+  } catch (error) {
+    console.error('Erreur bulk-import notebook:', error);
     res.status(500).json({ error: error.message });
   }
 });

@@ -998,6 +998,29 @@ export async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_connection_metrics_timestamp ON connection_metrics(timestamp);
   `);
 
+  // 12b. Carnet d'entraînement 3D (entrées des joueurs/coachs + ordre des faces par équipe)
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS training_notebook_entries (
+      id TEXT PRIMARY KEY,
+      player_id TEXT NOT NULL,
+      team_id TEXT,
+      date TEXT NOT NULL,
+      activity TEXT NOT NULL,
+      duration INTEGER NOT NULL,
+      intensity INTEGER NOT NULL DEFAULT 5,
+      comment TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_training_notebook_player ON training_notebook_entries(player_id, date DESC);
+
+    CREATE TABLE IF NOT EXISTS team_face_orders (
+      team_id TEXT PRIMARY KEY,
+      player_ids_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+
   // Generate VAPID keys if they don't exist
   let publicKeyRow = await database.get("SELECT value FROM settings WHERE key = 'vapid_public_key'");
   let privateKeyRow = await database.get("SELECT value FROM settings WHERE key = 'vapid_private_key'");

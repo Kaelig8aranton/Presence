@@ -116,8 +116,13 @@ export function formatMinutes(mins: number): string {
 }
 
 // Déterminer si un événement est passé
-export function isPastEvent(ev: { date: string; dateEnd?: string; startTime?: string; endTime?: string }): boolean {
+export function isPastEvent(ev: { id?: string; date: string; dateEnd?: string; startTime?: string; endTime?: string }): boolean {
   if (!ev || !ev.date) return false;
+  if (ev.id && ev.id.startsWith('ev_nb_')) {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return ev.date <= todayIso;
+  }
   const dStr = ev.dateEnd || ev.date;
   const tStr = ev.endTime || ev.startTime || "23:59";
   return parseLocalDateTime(dStr, tStr).getTime() < Date.now();

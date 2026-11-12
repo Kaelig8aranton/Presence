@@ -8,6 +8,7 @@ import type { TeamData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { TacticalHexagonView } from '../components/TacticalHexagonView';
 import { OnlineBadge } from '../components/OnlineBadge';
+import { TeamPrismNotebookModal, DashedCircleIcon } from '../components/TeamPrismNotebookModal';
 
 export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = true }) => {
   const { data, addTeam, updateTeam, deleteTeam, updatePlayer } = useData();
@@ -18,7 +19,9 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   const shortNamesMap = getPlayerShortNamesMap(data.players);
   
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [prismNotebookTeamId, setPrismNotebookTeamId] = useState<string | null>(null);
   const [range, setRange] = useState<'week' | 'month' | 'season'>('week');
+  const [statsFilter, setStatsFilter] = useState<'club' | 'les2' | 'hors_club'>('les2');
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [selectedPlayerForPos, setSelectedPlayerForPos] = useState<string | null>(null);
@@ -493,6 +496,22 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     data.events.forEach(ev => {
       if (!ev.date || !isPastEvent(ev) || ev.is_canceled === 1) return;
 
+      const visibility = ev.visibilityType || 'club';
+      const isClubEvent = (ev.scope === 'club' || !ev.scope) && (visibility === 'club');
+      const isTeamEvent = (ev.scope === 'team') || (visibility === 'team' || visibility === 'coaches');
+      const isIndividualEvent = (visibility === 'me' || visibility === 'manual');
+
+      let matchesFilter = false;
+      if (statsFilter === 'club') {
+        matchesFilter = isClubEvent;
+      } else if (statsFilter === 'hors_club') {
+        matchesFilter = isTeamEvent || isIndividualEvent;
+      } else if (statsFilter === 'les2') {
+        matchesFilter = isClubEvent || isTeamEvent || isIndividualEvent;
+      }
+
+      if (!matchesFilter) return;
+
       const evDate = parseLocalDate(ev.date);
       if (isNaN(evDate.getTime())) return;
 
@@ -661,7 +680,31 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             )}
           </div>
 
-          <h3 style={{ fontSize: '1.5rem', marginBottom: '16px' }}>{activeTeam.name}</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+            <h3 style={{ fontSize: '1.5rem', margin: 0 }}>{activeTeam.name}</h3>
+            <button
+              type="button"
+              onClick={() => setPrismNotebookTeamId(activeTeam.id_equipe)}
+              title={`Ouvrir le carnet d'entraînement 3D de ${activeTeam.name}`}
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '10px',
+                background: 'rgba(59, 130, 246, 0.14)',
+                border: '1px solid rgba(59, 130, 246, 0.38)',
+                color: '#60a5fa',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                padding: 0,
+                margin: 0,
+                transition: 'transform 0.15s, background 0.15s'
+              }}
+            >
+              <DashedCircleIcon size={20} />
+            </button>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', marginBottom: '16px', alignItems: 'start' }}>
             <div style={{ flex: 1 }}>
@@ -777,6 +820,48 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                 </button>
               );
             })}
+          </div>
+
+          {/* Sélecteur de filtre d'activité : Club / Les 2 / Hors créneaux club */}
+          <div style={{ marginBottom: '16px' }}>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+              Filtre d'activité :
+            </span>
+            <div style={{ 
+              display: 'inline-flex', 
+              background: 'var(--list-bg)', 
+              padding: '4px', 
+              borderRadius: '8px', 
+              border: '1px solid var(--surface-border)',
+              flexWrap: 'wrap',
+              gap: '2px'
+            }}>
+              {([
+                { key: 'club', label: 'Club' },
+                { key: 'les2', label: 'Les 2' },
+                { key: 'hors_club', label: 'Hors créneaux club' }
+              ] as const).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setStatsFilter(item.key)}
+                  style={{
+                    background: statsFilter === item.key ? 'var(--primary-color)' : 'transparent',
+                    color: 'var(--text-primary)',
+                    border: 'none',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: '600',
+                    transition: 'all 0.2s ease',
+                    margin: 0
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="stats-container" style={{ marginBottom: '24px' }}>
@@ -996,6 +1081,31 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
                       </div>
                     )}
                     <label style={{ fontWeight: '600', color: 'var(--text-primary)', cursor: 'pointer', margin: 0 }}>{team.name}</label>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPrismNotebookTeamId(team.id_equipe);
+                      }}
+                      title={`Carnet d'entraînement 3D — ${team.name}`}
+                      style={{
+                        width: '30px',
+                        height: '30px',
+                        borderRadius: '8px',
+                        background: 'rgba(59, 130, 246, 0.13)',
+                        border: '1px solid rgba(59, 130, 246, 0.35)',
+                        color: '#60a5fa',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        padding: 0,
+                        margin: 0,
+                        flexShrink: 0
+                      }}
+                    >
+                      <DashedCircleIcon size={17} />
+                    </button>
                   </div>
                   
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1491,6 +1601,16 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           </div>
         </div>
       )}
+      {prismNotebookTeamId && (() => {
+        const prismTeam = data.teams.find(t => t.id_equipe === prismNotebookTeamId);
+        if (!prismTeam) return null;
+        return (
+          <TeamPrismNotebookModal
+            team={prismTeam}
+            onClose={() => setPrismNotebookTeamId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };
