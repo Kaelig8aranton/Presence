@@ -46,6 +46,7 @@ interface UnifiedFaceSession {
   startTime: string;
   activity: string;
   duration: number;
+  rawDuration?: number;
   intensity: number;
   comment: string;
   scope: 'club' | 'team';
@@ -834,6 +835,7 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
           startTime: ev.startTime || '00:00',
           activity: cleanAct,
           duration,
+          rawDuration: ev.joueursNonJoueurs?.includes(pid) ? 0 : (rawBaseEventMins > 0 ? rawBaseEventMins : 60),
           intensity,
           comment,
           scope: ev.scope === 'team' ? 'team' : 'club',
@@ -2227,31 +2229,6 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                     </div>
                   </div>
 
-                  {/* Indicateur Retard / Départ anticipé si applicable */}
-                  {((session.lateMins && session.lateMins > 0) || session.earlyDeparture) && (
-                    <div
-                      style={{
-                        marginTop: '4px',
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '4px',
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        color: pt.isLight ? '#b45309' : '#fbbf24'
-                      }}
-                    >
-                      {session.lateMins && session.lateMins > 0 ? (
-                        <span>Retard -{session.lateMins}m</span>
-                      ) : null}
-                      {session.earlyDeparture ? (
-                        <span>
-                          Départ {session.earlyDeparture.replace(':', 'h')}
-                          {session.earlyDepartureMissedMins ? ` (-${session.earlyDepartureMissedMins}m)` : ''}
-                        </span>
-                      ) : null}
-                    </div>
-                  )}
-
                   {/* Ligne 2 : Buffer commentaire sur toute la largeur en dessous des 4 cases */}
                   {session.comment && (
                     <div
@@ -3291,6 +3268,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             formattedDate: formatNotebookDate(s.date),
             activity: s.activity,
             duration: s.duration,
+            rawDuration: s.rawDuration,
             intensity: s.intensity,
             comment: s.comment,
             scope: s.scope

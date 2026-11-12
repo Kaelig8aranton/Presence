@@ -80,6 +80,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
   const [preset, setPreset] = useState<'7d' | '30d' | '90d' | 'season' | 'all' | 'custom'>('all');
   const [startDate, setStartDate] = useState<string>(earliestDateIso);
   const [endDate, setEndDate] = useState<string>(todayIso >= latestDateIso ? todayIso : latestDateIso);
+  const [deductAbsences, setDeductAbsences] = useState<boolean>(true);
 
   useEffect(() => {
     if (preset === 'all') {
@@ -109,13 +110,20 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
     }
   };
 
+  const effectiveSessions = useMemo(() => {
+    return sessions.map(s => ({
+      ...s,
+      duration: deductAbsences ? s.duration : (s.rawDuration ?? s.duration)
+    }));
+  }, [sessions, deductAbsences]);
+
   const filteredSessions = useMemo(() => {
-    return sessions.filter(s => {
+    return effectiveSessions.filter(s => {
       if (startDate && s.date < startDate) return false;
       if (endDate && s.date > endDate) return false;
       return true;
     });
-  }, [sessions, startDate, endDate]);
+  }, [effectiveSessions, startDate, endDate]);
 
   const breakdown = useMemo(() => {
     return computeActivityBreakdownForRange(filteredSessions, startDate, endDate);
@@ -132,7 +140,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
       playerFirstName,
       playerLastName,
       teamName,
-      sessions,
+      sessions: effectiveSessions,
       startDate,
       endDate
     });
@@ -343,6 +351,32 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
               />
             </div>
           </div>
+
+          {/* Option : déduire ou non les retards et départs anticipés */}
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginBottom: '14px',
+              padding: '9px 12px',
+              borderRadius: '10px',
+              background: isOled ? '#0a0a0a' : isLight ? '#f8fafc' : 'rgba(30, 41, 59, 0.5)',
+              border: isLight ? '1px solid rgba(15, 23, 42, 0.12)' : '1px solid rgba(148, 163, 184, 0.18)',
+              cursor: 'pointer',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: isLight ? '#1e293b' : '#e2e8f0'
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={deductAbsences}
+              onChange={e => setDeductAbsences(e.target.checked)}
+              style={{ width: '16px', height: '16px', accentColor: '#10b981', margin: 0, cursor: 'pointer' }}
+            />
+            <span>{t('pdf.deductAbsences')}</span>
+          </label>
 
           {/* Aperçu de la synthèse par activité sur la plage sélectionnée */}
           <div

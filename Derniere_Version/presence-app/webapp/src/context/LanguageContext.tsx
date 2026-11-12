@@ -125,6 +125,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'pdf.col.sessions': 'Séances',
     'pdf.col.totalDuration': 'Durée totale',
     'pdf.col.weeklyAvg': 'Moy. / semaine',
+    'pdf.deductAbsences': 'Déduire les retards et départs anticipés des durées',
     'pdf.download': 'Télécharger le PDF',
 
     // Pages principales
@@ -246,6 +247,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'pdf.col.sessions': 'Sessions',
     'pdf.col.totalDuration': 'Total duration',
     'pdf.col.weeklyAvg': 'Avg. / week',
+    'pdf.deductAbsences': 'Deduct late arrivals and early departures from durations',
     'pdf.download': 'Download PDF',
 
     'teams.title': 'Teams',
@@ -366,6 +368,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'pdf.col.sessions': 'Sesiones',
     'pdf.col.totalDuration': 'Duración total',
     'pdf.col.weeklyAvg': 'Prom. / semana',
+    'pdf.deductAbsences': 'Restar retrasos y salidas anticipadas de las duraciones',
     'pdf.download': 'Descargar PDF',
 
     'teams.title': 'Equipos',
@@ -486,6 +489,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'pdf.col.sessions': 'Einheiten',
     'pdf.col.totalDuration': 'Gesamtdauer',
     'pdf.col.weeklyAvg': 'Ø / Woche',
+    'pdf.deductAbsences': 'Verspätungen und frühes Gehen von der Dauer abziehen',
     'pdf.download': 'PDF herunterladen',
 
     'teams.title': 'Teams',
@@ -554,3 +558,4 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 };
 
 export const useLanguage = () => useContext(LanguageContext);
+

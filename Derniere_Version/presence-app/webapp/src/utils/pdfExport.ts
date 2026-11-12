@@ -10,7 +10,8 @@ export interface PlayerPdfSessionRow {
   date: string; // YYYY-MM-DD
   formattedDate: string; // ex: "Ven 6 nov 2026"
   activity: string; // ex: "Musculation"
-  duration: number; // en minutes
+  duration: number; // en minutes (avec retards/départs déduits)
+  rawDuration?: number; // en minutes (durée brute sans déduction des retards/départs)
   intensity?: number; // 0..10
   comment?: string;
   scope?: 'club' | 'team';

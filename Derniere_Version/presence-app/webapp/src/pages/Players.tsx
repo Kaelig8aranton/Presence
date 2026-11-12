@@ -333,10 +333,8 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
         const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
         const lateMins = ev.retard?.[playerId] || 0;
         const totalAbsenceMins = missedMins + lateMins;
-        const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
-        const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
         const isNotPlaying = ev.joueursNonJoueurs?.includes(playerId);
-        const actualMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsenceAfterNonEffort);
+        const actualMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - totalAbsenceMins);
         return totalMins + actualMins;
       }
       return totalMins;
@@ -555,14 +553,10 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
           baseSportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
         }
 
-        // Apply Option C: Retards & Départs impact first the non-effort time
-        const nonEffortMins = Math.max(0, totalMins - baseSportMins);
-        const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
-
         const isTeamScope = ev.scope === 'team';
         const isNotPlaying = ev.joueursNonJoueurs?.includes(activePlayer.id);
         
-        const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsenceAfterNonEffort);
+        const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - totalAbsenceMins);
         const adjustedPersonalMins = Math.max(0, totalMins - totalAbsenceMins);
 
         // 1. Accumulate statistics ONLY if within the selected period range
@@ -708,6 +702,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                         formattedDate: formatNotebookDate(ev.date),
                         activity: (ev.type || '').replace(/^\u200B/, '').trim() || 'Séance',
                         duration,
+                        rawDuration: isNotPlaying ? 0 : base,
                         intensity: meta?.intensity !== undefined ? meta.intensity : 7,
                         comment: meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment,
                         scope: (ev.scope === 'team' ? 'team' : 'club') as 'club' | 'team'

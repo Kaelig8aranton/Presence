@@ -256,11 +256,9 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
             const lateMins = ev.retard?.[pid] || 0;
             const totalAbsenceMins = missedMins + lateMins;
-            const nonEffortMins = Math.max(0, totalMinsEvent - sportMins);
-            const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
             const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
             if (!isNotPlaying) {
-              totalMins += Math.max(0, sportMins - remainingAbsenceAfterNonEffort);
+              totalMins += Math.max(0, sportMins - totalAbsenceMins);
             }
           }
         });
@@ -318,8 +316,6 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           baseSportMins = evMatchs.reduce((sum, m) => sum + (m.halfTimeDuration * 2) + m.pauseDuration, 0);
         }
 
-        const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
-
         (ev.joueursPresents || []).forEach(pid => {
           if (clubPlayerIds.has(pid)) {
             totalSessions++;
@@ -329,9 +325,8 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             const lateMins = ev.retard?.[pid] || 0;
             const totalAbsenceMins = missedMins + lateMins;
 
-            const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
             const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
-            const actualSportMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsenceAfterNonEffort);
+            const actualSportMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - totalAbsenceMins);
             totalSportMins += actualSportMins;
 
             const actualPersonalMins = Math.max(0, totalMinsEvent - totalAbsenceMins);
@@ -563,12 +558,10 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
           const retardMins = ev.retard?.[pid] || 0;
           const totalAbsenceMins = missedMins + retardMins;
-          const nonEffortMins = Math.max(0, totalMins - sportMins);
-          const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
           const isTeamScope = ev.scope === 'team';
           
           const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
-          const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, sportMins - remainingAbsenceAfterNonEffort);
+          const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, sportMins - totalAbsenceMins);
           const adjustedPersonalMins = Math.max(0, totalMins - totalAbsenceMins);
 
           // 1. Accumulate statistics ONLY if within the selected period range
