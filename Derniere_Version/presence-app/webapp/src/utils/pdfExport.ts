@@ -688,6 +688,7 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
 
 /**
  * Déclenche le téléchargement du fichier PDF pour un joueur donné dans le navigateur.
+ * Conçu pour permettre d'enchaîner plusieurs téléchargements d'affilée sans bloquer la page.
  */
 export function downloadPlayerNotebookPdf(options: ExportPlayerNotebookPdfOptions): void {
   const pdfBytes = generatePlayerNotebookPdfBytes(options);
@@ -708,10 +709,20 @@ export function downloadPlayerNotebookPdf(options: ExportPlayerNotebookPdfOption
   const filename = `Carnet_${safeName || 'Joueur'}_${rangeSuffix}.pdf`;
 
   const link = document.createElement('a');
+  link.style.display = 'none';
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.addEventListener('click', ev => ev.stopPropagation());
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+  window.setTimeout(() => {
+    if (link.parentNode) {
+      link.parentNode.removeChild(link);
+    }
+  }, 400);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60000);
 }

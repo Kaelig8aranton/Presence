@@ -402,7 +402,9 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
           setIsUnfolded(false);
         }
       } else if (e.key === 'Escape') {
-        if (showAiImportModal) {
+        if (pdfExportMember) {
+          setPdfExportMember(null);
+        } else if (showAiImportModal) {
           setShowAiImportModal(false);
         } else if (viewingSession) {
           setViewingSession(null);
@@ -415,7 +417,7 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isUnfolded, rotateBySteps, editingTarget, viewingSession, showAiImportModal, onClose]);
+  }, [isUnfolded, rotateBySteps, editingTarget, viewingSession, showAiImportModal, pdfExportMember, onClose]);
 
   // Gestion Trackpad / Molette
   const wheelAccumXRef = useRef(0);
@@ -1083,11 +1085,28 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     saveNewFaceOrder(currentOrder);
   };
 
-  const endLongPressDrag = () => {
+  const endLongPressDrag = useCallback(() => {
     cancelLongPressDrag();
     setDraggingPlayerId(null);
     setDragOverPlayerId(null);
-  };
+  }, []);
+
+  // Sécurité globale : relâcher tout drag en cours dès qu'un mouseup / touchend / blur se produit n'importe où
+  useEffect(() => {
+    const handleGlobalRelease = () => {
+      endLongPressDrag();
+    };
+    window.addEventListener('mouseup', handleGlobalRelease);
+    window.addEventListener('touchend', handleGlobalRelease);
+    window.addEventListener('touchcancel', handleGlobalRelease);
+    window.addEventListener('blur', handleGlobalRelease);
+    return () => {
+      window.removeEventListener('mouseup', handleGlobalRelease);
+      window.removeEventListener('touchend', handleGlobalRelease);
+      window.removeEventListener('touchcancel', handleGlobalRelease);
+      window.removeEventListener('blur', handleGlobalRelease);
+    };
+  }, [endLongPressDrag]);
 
   const handleFlatTouchMove = (e: React.TouchEvent) => {
     if (!draggingPlayerId || e.touches.length !== 1) return;
@@ -1105,9 +1124,10 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
   // Ouverture de la modale de choix de période pour l'extraction PDF d'un joueur
   const handleExportPlayerPdf = useCallback(
     (member: { id: string; firstName: string; lastName: string }) => {
+      endLongPressDrag();
       setPdfExportMember(member);
     },
-    []
+    [endLongPressDrag]
   );
 
   // --- FONCTIONS D'IMPORT IA / BULK ---
@@ -1765,6 +1785,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             </span>
             <button
               type="button"
+              onMouseDown={e => e.stopPropagation()}
+              onTouchStart={e => e.stopPropagation()}
               onClick={e => {
                 e.stopPropagation();
                 handleExportPlayerPdf(member);
@@ -1790,6 +1812,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             {canEdit && (
               <button
                 type="button"
+                onMouseDown={e => e.stopPropagation()}
+                onTouchStart={e => e.stopPropagation()}
                 onClick={e => {
                   e.stopPropagation();
                   if (faceIdx !== activeFaceIndex) {
@@ -2187,6 +2211,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                         </span>
                         <button
                           type="button"
+                          onMouseDown={e => e.stopPropagation()}
+                          onTouchStart={e => e.stopPropagation()}
                           onClick={e => {
                             e.stopPropagation();
                             handleExportPlayerPdf(member);
@@ -2212,6 +2238,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                         {canEdit && (
                           <button
                             type="button"
+                            onMouseDown={e => e.stopPropagation()}
+                            onTouchStart={e => e.stopPropagation()}
                             onClick={e => {
                               e.stopPropagation();
                               handleStartAddEntry(member.id);
@@ -3053,6 +3081,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
       {/* MODALE DE CHOIX DE LA PLAGE DE TEMPS POUR L'EXPORT PDF D'UN JOUEUR */}
       {pdfExportMember && (
         <PlayerPdfExportModal
+          playerId={pdfExportMember.id}
           playerFirstName={pdfExportMember.firstName}
           playerLastName={pdfExportMember.lastName}
           teamName={team.name}
@@ -3064,6 +3093,20 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             intensity: s.intensity,
             comment: s.comment,
             scope: s.scope
+          }))}
+          allPlayers={members.map(m => ({
+            id: m.id,
+            firstName: m.firstName,
+            lastName: m.lastName,
+            sessions: (sessionsByPlayer[m.id] || []).map(s => ({
+              date: s.date,
+              formattedDate: formatNotebookDate(s.date),
+              activity: s.activity,
+              duration: s.duration,
+              intensity: s.intensity,
+              comment: s.comment,
+              scope: s.scope
+            }))
           }))}
           onClose={() => setPdfExportMember(null)}
         />
