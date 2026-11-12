@@ -8,6 +8,8 @@ import {
   formatTotalHours,
   type PlayerPdfSessionRow
 } from '../utils/pdfExport';
+import { useEffectiveTheme } from '../utils/themeUtils';
+import { useLanguage } from '../context/LanguageContext';
 
 export interface PlayerPdfCandidate {
   id: string;
@@ -57,6 +59,10 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
   sessions,
   onClose
 }) => {
+  const effectiveTheme = useEffectiveTheme();
+  const isLight = effectiveTheme === 'light';
+  const isOled = effectiveTheme === 'oled';
+  const { t } = useLanguage();
   const todayIso = useMemo(() => getTodayIso(), []);
 
   // Première et dernière date disponibles dans l'historique du joueur sélectionné
@@ -142,7 +148,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
         position: 'fixed',
         inset: 0,
         zIndex: 10050,
-        background: 'rgba(2, 6, 23, 0.78)',
+        background: isLight ? 'rgba(15, 23, 42, 0.45)' : 'rgba(2, 6, 23, 0.78)',
         backdropFilter: 'blur(5px)',
         display: 'flex',
         alignItems: 'center',
@@ -157,19 +163,19 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
           maxWidth: '520px',
           maxHeight: '90vh',
           overflowY: 'auto',
-          background: '#0f172a',
-          border: '1px solid rgba(16, 185, 129, 0.45)',
+          background: isOled ? '#000000' : isLight ? '#ffffff' : '#0f172a',
+          border: isLight ? '1px solid rgba(16, 185, 129, 0.55)' : '1px solid rgba(16, 185, 129, 0.45)',
           borderRadius: '16px',
           padding: '20px',
-          boxShadow: '0 24px 48px rgba(0, 0, 0, 0.7)',
-          color: '#f8fafc'
+          boxShadow: isOled ? '0 0 0 1px rgba(255,255,255,0.12)' : '0 24px 48px rgba(0, 0, 0, 0.35)',
+          color: isLight ? '#0f172a' : '#f8fafc'
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FileDown size={20} style={{ color: '#34d399' }} />
+            <FileDown size={20} style={{ color: isLight ? '#059669' : '#34d399' }} />
             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-              Extraire le PDF — {playerFirstName} {playerLastName || ''}
+              {t('pdf.title', { name: `${playerFirstName} ${playerLastName || ''}`.trim() })}
             </h3>
           </div>
           <button
@@ -178,7 +184,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
             style={{
               background: 'transparent',
               border: 'none',
-              color: '#94a3b8',
+              color: isLight ? '#64748b' : '#94a3b8',
               cursor: 'pointer',
               padding: '4px',
               margin: 0
@@ -196,21 +202,21 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                 display: 'block',
                 fontSize: '0.74rem',
                 fontWeight: 700,
-                color: '#94a3b8',
+                color: isLight ? '#475569' : '#94a3b8',
                 textTransform: 'uppercase',
                 marginBottom: '6px'
               }}
             >
-              Choisir une période rapide
+              {t('pdf.quickRange')}
             </label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {(
                 [
-                  { id: '7d', label: '7 derniers jours' },
-                  { id: '30d', label: '30 derniers jours' },
-                  { id: '90d', label: '3 derniers mois' },
-                  { id: 'season', label: 'Saison en cours' },
-                  { id: 'all', label: 'Tout l’historique' }
+                  { id: '7d', label: t('pdf.range.7d') },
+                  { id: '30d', label: t('pdf.range.30d') },
+                  { id: '90d', label: t('pdf.range.90d') },
+                  { id: 'season', label: t('pdf.range.season') },
+                  { id: 'all', label: t('pdf.range.all') }
                 ] as const
               ).map(item => {
                 const active = preset === item.id;
@@ -224,9 +230,23 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                       borderRadius: '999px',
                       fontSize: '0.75rem',
                       fontWeight: active ? 700 : 500,
-                      background: active ? 'rgba(16, 185, 129, 0.22)' : 'rgba(30, 41, 59, 0.85)',
-                      color: active ? '#34d399' : '#cbd5e1',
-                      border: active ? '1px solid #34d399' : '1px solid rgba(148, 163, 184, 0.25)',
+                      background: active
+                        ? isLight
+                          ? 'rgba(16, 185, 129, 0.16)'
+                          : 'rgba(16, 185, 129, 0.22)'
+                        : isOled
+                          ? '#0a0a0a'
+                          : isLight
+                            ? '#f1f5f9'
+                            : 'rgba(30, 41, 59, 0.85)',
+                      color: active ? (isLight ? '#047857' : '#34d399') : isLight ? '#334155' : '#cbd5e1',
+                      border: active
+                        ? isLight
+                          ? '1px solid #10b981'
+                          : '1px solid #34d399'
+                        : isLight
+                          ? '1px solid rgba(15, 23, 42, 0.14)'
+                          : '1px solid rgba(148, 163, 184, 0.25)',
                       cursor: 'pointer',
                       margin: 0
                     }}
@@ -245,10 +265,10 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
               gridTemplateColumns: '1fr 1fr',
               gap: '10px',
               marginBottom: '16px',
-              background: 'rgba(30, 41, 59, 0.6)',
+              background: isOled ? '#0a0a0a' : isLight ? '#f8fafc' : 'rgba(30, 41, 59, 0.6)',
               padding: '12px',
               borderRadius: '12px',
-              border: '1px solid rgba(148, 163, 184, 0.18)'
+              border: isLight ? '1px solid rgba(15, 23, 42, 0.12)' : '1px solid rgba(148, 163, 184, 0.18)'
             }}
           >
             <div>
@@ -259,11 +279,11 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                   gap: '4px',
                   fontSize: '0.73rem',
                   fontWeight: 700,
-                  color: '#94a3b8',
+                  color: isLight ? '#475569' : '#94a3b8',
                   marginBottom: '4px'
                 }}
               >
-                <Calendar size={13} /> Date de début
+                <Calendar size={13} /> {t('pdf.startDate')}
               </label>
               <input
                 type="date"
@@ -277,9 +297,9 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                   width: '100%',
                   padding: '7px 8px',
                   borderRadius: '8px',
-                  border: '1px solid rgba(148, 163, 184, 0.3)',
-                  background: '#090d16',
-                  color: '#f8fafc',
+                  border: isLight ? '1px solid rgba(15, 23, 42, 0.18)' : '1px solid rgba(148, 163, 184, 0.3)',
+                  background: isOled ? '#000000' : isLight ? '#ffffff' : '#090d16',
+                  color: isLight ? '#0f172a' : '#f8fafc',
                   fontSize: '0.82rem',
                   margin: 0
                 }}
@@ -295,11 +315,11 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                   gap: '4px',
                   fontSize: '0.73rem',
                   fontWeight: 700,
-                  color: '#94a3b8',
+                  color: isLight ? '#475569' : '#94a3b8',
                   marginBottom: '4px'
                 }}
               >
-                <Calendar size={13} /> Date de fin
+                <Calendar size={13} /> {t('pdf.endDate')}
               </label>
               <input
                 type="date"
@@ -313,9 +333,9 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                   width: '100%',
                   padding: '7px 8px',
                   borderRadius: '8px',
-                  border: '1px solid rgba(148, 163, 184, 0.3)',
-                  background: '#090d16',
-                  color: '#f8fafc',
+                  border: isLight ? '1px solid rgba(15, 23, 42, 0.18)' : '1px solid rgba(148, 163, 184, 0.3)',
+                  background: isOled ? '#000000' : isLight ? '#ffffff' : '#090d16',
+                  color: isLight ? '#0f172a' : '#f8fafc',
                   fontSize: '0.82rem',
                   margin: 0
                 }}
@@ -327,8 +347,8 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
           {/* Aperçu de la synthèse par activité sur la plage sélectionnée */}
           <div
             style={{
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.2)',
+              background: isOled ? '#050505' : isLight ? '#f8fafc' : 'rgba(15, 23, 42, 0.9)',
+              border: isLight ? '1px solid rgba(15, 23, 42, 0.12)' : '1px solid rgba(148, 163, 184, 0.2)',
               borderRadius: '12px',
               padding: '12px',
               marginBottom: '14px'
@@ -344,10 +364,10 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                 gap: '6px'
               }}
             >
-              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#cbd5e1' }}>
-                Aperçu sur la plage ({weeksLabel})
+              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: isLight ? '#334155' : '#cbd5e1' }}>
+                {t('pdf.previewRange', { weeks: weeksLabel })}
               </span>
-              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#34d399' }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: isLight ? '#047857' : '#34d399' }}>
                 {filteredSessions.length} séance{filteredSessions.length > 1 ? 's' : ''} • Total :{' '}
                 {formatTotalHours(breakdown.totalMinutes)} ({formatDurationMinutes(breakdown.weeklyAvgTotalMinutes)}/sem)
               </span>
@@ -355,28 +375,57 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
 
             {breakdown.rows.length === 0 ? (
               <div style={{ fontSize: '0.78rem', color: '#64748b', textAlign: 'center', padding: '10px 0' }}>
-                Aucune séance trouvée sur cette plage de dates.
+                {t('pdf.noSessionsInRange')}
               </div>
             ) : (
               <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem' }}>
                   <thead>
-                    <tr style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.2)', color: '#94a3b8', textAlign: 'left' }}>
-                      <th style={{ padding: '4px 6px' }}>Activité</th>
-                      <th style={{ padding: '4px 6px', textAlign: 'center' }}>Séances</th>
-                      <th style={{ padding: '4px 6px', textAlign: 'right' }}>Durée totale</th>
-                      <th style={{ padding: '4px 6px', textAlign: 'right' }}>Moy. / semaine</th>
+                    <tr
+                      style={{
+                        borderBottom: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(148, 163, 184, 0.2)',
+                        color: isLight ? '#475569' : '#94a3b8',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <th style={{ padding: '4px 6px' }}>{t('pdf.col.activity')}</th>
+                      <th style={{ padding: '4px 6px', textAlign: 'center' }}>{t('pdf.col.sessions')}</th>
+                      <th style={{ padding: '4px 6px', textAlign: 'right' }}>{t('pdf.col.totalDuration')}</th>
+                      <th style={{ padding: '4px 6px', textAlign: 'right' }}>{t('pdf.col.weeklyAvg')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {breakdown.rows.map(row => (
-                      <tr key={row.activity} style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.08)' }}>
-                        <td style={{ padding: '5px 6px', fontWeight: 700, color: '#f8fafc' }}>{row.activity}</td>
-                        <td style={{ padding: '5px 6px', textAlign: 'center', color: '#cbd5e1' }}>{row.count}</td>
-                        <td style={{ padding: '5px 6px', textAlign: 'right', color: '#93c5fd', fontWeight: 600 }}>
+                      <tr
+                        key={row.activity}
+                        style={{
+                          borderBottom: isLight ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(148, 163, 184, 0.08)'
+                        }}
+                      >
+                        <td style={{ padding: '5px 6px', fontWeight: 700, color: isLight ? '#0f172a' : '#f8fafc' }}>
+                          {row.activity}
+                        </td>
+                        <td style={{ padding: '5px 6px', textAlign: 'center', color: isLight ? '#475569' : '#cbd5e1' }}>
+                          {row.count}
+                        </td>
+                        <td
+                          style={{
+                            padding: '5px 6px',
+                            textAlign: 'right',
+                            color: isLight ? '#1d4ed8' : '#93c5fd',
+                            fontWeight: 600
+                          }}
+                        >
                           {formatDurationMinutes(row.totalMinutes)}
                         </td>
-                        <td style={{ padding: '5px 6px', textAlign: 'right', color: '#34d399', fontWeight: 700 }}>
+                        <td
+                          style={{
+                            padding: '5px 6px',
+                            textAlign: 'right',
+                            color: isLight ? '#047857' : '#34d399',
+                            fontWeight: 700
+                          }}
+                        >
                           {formatDurationMinutes(row.weeklyAvgMinutes)} / sem
                         </td>
                       </tr>
@@ -395,14 +444,14 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
                 padding: '8px 14px',
                 borderRadius: '8px',
                 fontSize: '0.82rem',
-                background: 'rgba(148, 163, 184, 0.15)',
-                color: '#cbd5e1',
-                border: '1px solid rgba(148, 163, 184, 0.25)',
+                background: isLight ? '#f1f5f9' : 'rgba(148, 163, 184, 0.15)',
+                color: isLight ? '#334155' : '#cbd5e1',
+                border: isLight ? '1px solid rgba(15, 23, 42, 0.15)' : '1px solid rgba(148, 163, 184, 0.25)',
                 cursor: 'pointer',
                 margin: 0
               }}
             >
-              Annuler
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -422,7 +471,7 @@ export const PlayerPdfExportModal: React.FC<PlayerPdfExportModalProps> = ({
               }}
             >
               <FileDown size={16} />
-              <span>Télécharger le PDF</span>
+              <span>{t('pdf.download')}</span>
             </button>
           </div>
         </form>

@@ -5,6 +5,8 @@ import type { TeamData, EventData } from '../types';
 import { isPastEvent, getEventTotalMinutes, getDurationMinutes } from '../utils/dateUtils';
 import { parseComment } from '../utils/commentUtils';
 import { PlayerPdfExportModal } from './PlayerPdfExportModal';
+import { useEffectiveTheme, type EffectiveTheme } from '../utils/themeUtils';
+import { useLanguage } from '../context/LanguageContext';
 import {
   Plus,
   X,
@@ -168,17 +170,168 @@ function getDateRangeInclusive(todayIso: string, lastDateIso: string | null): st
   return result;
 }
 
-function getIntensityColor(val: number): { bg: string; border: string; text: string } {
+function getIntensityColor(val: number, isLight = false): { bg: string; border: string; text: string } {
   if (val <= 3) {
-    return { bg: 'rgba(16, 185, 129, 0.18)', border: 'rgba(16, 185, 129, 0.45)', text: '#34d399' };
+    return isLight
+      ? { bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.45)', text: '#047857' }
+      : { bg: 'rgba(16, 185, 129, 0.18)', border: 'rgba(16, 185, 129, 0.45)', text: '#34d399' };
   }
   if (val <= 6) {
-    return { bg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.45)', text: '#fbbf24' };
+    return isLight
+      ? { bg: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.45)', text: '#b45309' }
+      : { bg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.45)', text: '#fbbf24' };
   }
   if (val <= 8) {
-    return { bg: 'rgba(249, 115, 22, 0.2)', border: 'rgba(249, 115, 22, 0.5)', text: '#fb923c' };
+    return isLight
+      ? { bg: 'rgba(249, 115, 22, 0.15)', border: 'rgba(249, 115, 22, 0.45)', text: '#c2410c' }
+      : { bg: 'rgba(249, 115, 22, 0.2)', border: 'rgba(249, 115, 22, 0.5)', text: '#fb923c' };
   }
-  return { bg: 'rgba(239, 68, 68, 0.22)', border: 'rgba(239, 68, 68, 0.55)', text: '#f87171' };
+  return isLight
+    ? { bg: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.45)', text: '#b91c1c' }
+    : { bg: 'rgba(239, 68, 68, 0.22)', border: 'rgba(239, 68, 68, 0.55)', text: '#f87171' };
+}
+
+function getPrismThemeTokens(theme: EffectiveTheme) {
+  if (theme === 'oled') {
+    return {
+      isLight: false,
+      isOled: true,
+      backdropBg: '#000000',
+      topbarBg: '#000000',
+      topbarBorder: '1px solid rgba(255, 255, 255, 0.16)',
+      subBarBg: '#000000',
+      textPrimary: '#ffffff',
+      textSecondary: '#a1a1aa',
+      textMuted: '#71717a',
+      accentBlue: '#60a5fa',
+      accentGreen: '#34d399',
+      accentPurple: '#c084fc',
+      faceBgActive: '#000000',
+      faceBgInactive: '#050505',
+      faceBorderActive: '1.5px solid rgba(59, 130, 246, 0.85)',
+      faceBorderMe: '1.5px solid rgba(16, 185, 129, 0.6)',
+      faceBorderDefault: '1px solid rgba(255, 255, 255, 0.18)',
+      faceShadowActive: '0 0 18px rgba(59, 130, 246, 0.22)',
+      faceShadowDefault: 'none',
+      faceHeaderDefault: '#0a0a0a',
+      faceHeaderMe: 'rgba(16, 185, 129, 0.16)',
+      faceHeaderCoach: 'rgba(139, 92, 246, 0.18)',
+      borderSubtle: 'rgba(255, 255, 255, 0.14)',
+      cardBg: '#0a0a0a',
+      cardClubBg: 'rgba(16, 185, 129, 0.09)',
+      cardBorder: 'rgba(255, 255, 255, 0.14)',
+      formBg: '#050505',
+      inputBg: '#000000',
+      inputColor: '#ffffff',
+      inputBorder: 'rgba(255, 255, 255, 0.24)',
+      btnBg: '#0a0a0a',
+      btnText: '#e4e4e7',
+      btnBorder: 'rgba(255, 255, 255, 0.22)',
+      tableHeaderDateBg: '#000000',
+      tableHeaderColBg: '#0a0a0a',
+      tableRowEvenBg: '#000000',
+      tableRowOddBg: '#070707',
+      tableStickyDateEvenBg: '#000000',
+      tableStickyDateOddBg: '#070707',
+      modalBg: '#050505',
+      modalBackdrop: 'rgba(0, 0, 0, 0.82)',
+      pillBg: '#0a0a0a',
+      pillText: '#d4d4d8'
+    };
+  }
+  if (theme === 'light') {
+    return {
+      isLight: true,
+      isOled: false,
+      backdropBg: 'linear-gradient(180deg, #f1f5f9 0%, #e2e8f0 100%)',
+      topbarBg: 'rgba(255, 255, 255, 0.94)',
+      topbarBorder: '1px solid rgba(15, 23, 42, 0.12)',
+      subBarBg: 'rgba(248, 250, 252, 0.92)',
+      textPrimary: '#0f172a',
+      textSecondary: '#475569',
+      textMuted: '#64748b',
+      accentBlue: '#2563eb',
+      accentGreen: '#059669',
+      accentPurple: '#7c3aed',
+      faceBgActive: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+      faceBgInactive: 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%)',
+      faceBorderActive: '1.5px solid rgba(37, 99, 235, 0.65)',
+      faceBorderMe: '1.5px solid rgba(5, 150, 105, 0.5)',
+      faceBorderDefault: '1px solid rgba(15, 23, 42, 0.14)',
+      faceShadowActive: '0 14px 32px rgba(15, 23, 42, 0.14), 0 0 18px rgba(37, 99, 235, 0.12)',
+      faceShadowDefault: '0 8px 20px rgba(15, 23, 42, 0.08)',
+      faceHeaderDefault: '#f1f5f9',
+      faceHeaderMe: 'rgba(16, 185, 129, 0.14)',
+      faceHeaderCoach: 'rgba(139, 92, 246, 0.14)',
+      borderSubtle: 'rgba(15, 23, 42, 0.12)',
+      cardBg: '#ffffff',
+      cardClubBg: 'rgba(16, 185, 129, 0.08)',
+      cardBorder: 'rgba(15, 23, 42, 0.12)',
+      formBg: '#ffffff',
+      inputBg: '#f8fafc',
+      inputColor: '#0f172a',
+      inputBorder: 'rgba(15, 23, 42, 0.2)',
+      btnBg: '#ffffff',
+      btnText: '#1e293b',
+      btnBorder: 'rgba(15, 23, 42, 0.16)',
+      tableHeaderDateBg: '#f1f5f9',
+      tableHeaderColBg: '#e2e8f0',
+      tableRowEvenBg: '#ffffff',
+      tableRowOddBg: '#f8fafc',
+      tableStickyDateEvenBg: '#ffffff',
+      tableStickyDateOddBg: '#f8fafc',
+      modalBg: '#ffffff',
+      modalBackdrop: 'rgba(15, 23, 42, 0.45)',
+      pillBg: '#e2e8f0',
+      pillText: '#334155'
+    };
+  }
+  // 'dark' (défaut)
+  return {
+    isLight: false,
+    isOled: false,
+    backdropBg: 'radial-gradient(circle at 50% 25%, rgba(30, 41, 59, 0.97) 0%, rgba(9, 13, 22, 0.99) 100%)',
+    topbarBg: 'rgba(15, 23, 42, 0.88)',
+    topbarBorder: '1px solid rgba(148, 163, 184, 0.16)',
+    subBarBg: 'rgba(15, 23, 42, 0.6)',
+    textPrimary: '#f8fafc',
+    textSecondary: '#94a3b8',
+    textMuted: '#64748b',
+    accentBlue: '#60a5fa',
+    accentGreen: '#34d399',
+    accentPurple: '#c084fc',
+    faceBgActive: 'linear-gradient(180deg, rgba(30, 41, 59, 0.97) 0%, rgba(15, 23, 42, 0.97) 100%)',
+    faceBgInactive: 'linear-gradient(180deg, rgba(24, 33, 47, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%)',
+    faceBorderActive: '1.5px solid rgba(59, 130, 246, 0.7)',
+    faceBorderMe: '1.5px solid rgba(16, 185, 129, 0.45)',
+    faceBorderDefault: '1px solid rgba(148, 163, 184, 0.22)',
+    faceShadowActive: '0 14px 36px rgba(0, 0, 0, 0.55), 0 0 20px rgba(59, 130, 246, 0.18)',
+    faceShadowDefault: '0 8px 24px rgba(0, 0, 0, 0.4)',
+    faceHeaderDefault: 'rgba(30, 41, 59, 0.95)',
+    faceHeaderMe: 'rgba(16, 185, 129, 0.16)',
+    faceHeaderCoach: 'rgba(139, 92, 246, 0.16)',
+    borderSubtle: 'rgba(148, 163, 184, 0.2)',
+    cardBg: 'rgba(30, 41, 59, 0.65)',
+    cardClubBg: 'rgba(16, 185, 129, 0.08)',
+    cardBorder: 'rgba(148, 163, 184, 0.16)',
+    formBg: 'rgba(30, 41, 59, 0.98)',
+    inputBg: '#0f172a',
+    inputColor: '#f8fafc',
+    inputBorder: 'rgba(148, 163, 184, 0.25)',
+    btnBg: 'rgba(30, 41, 59, 0.9)',
+    btnText: '#e2e8f0',
+    btnBorder: 'rgba(148, 163, 184, 0.25)',
+    tableHeaderDateBg: '#0f172a',
+    tableHeaderColBg: '#1e293b',
+    tableRowEvenBg: 'rgba(15, 23, 42, 0.45)',
+    tableRowOddBg: 'rgba(30, 41, 59, 0.35)',
+    tableStickyDateEvenBg: '#0f172a',
+    tableStickyDateOddBg: '#162033',
+    modalBg: '#1e293b',
+    modalBackdrop: 'rgba(2, 6, 23, 0.72)',
+    pillBg: 'rgba(30, 41, 59, 0.8)',
+    pillText: '#cbd5e1'
+  };
 }
 
 interface TeamPrismNotebookModalProps {
@@ -189,6 +342,9 @@ interface TeamPrismNotebookModalProps {
 export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ team, onClose }) => {
   const { data, addEvent, updateEvent, deleteEvent, updateRsvp } = useData();
   const { user, token } = useAuth();
+  const effectiveTheme = useEffectiveTheme();
+  const pt = useMemo(() => getPrismThemeTokens(effectiveTheme), [effectiveTheme]);
+  const { t } = useLanguage();
 
   const [entries, setEntries] = useState<NotebookEntry[]>([]);
   const [faceOrders, setFaceOrders] = useState<Record<string, string[]>>({});
@@ -1261,12 +1417,13 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
         onSubmit={handleSaveEntry}
         onClick={e => e.stopPropagation()}
         style={{
-          background: 'rgba(30, 41, 59, 0.98)',
+          background: pt.formBg,
           border: '1.5px solid var(--primary-color)',
           borderRadius: '12px',
           padding: '12px',
           marginBottom: isUnfolded ? 0 : '10px',
-          boxShadow: '0 12px 32px rgba(0, 0, 0, 0.55)'
+          boxShadow: pt.isOled ? '0 0 0 1px rgba(255,255,255,0.14)' : '0 12px 32px rgba(0, 0, 0, 0.35)',
+          color: pt.textPrimary
         }}
       >
         <div
@@ -1706,19 +1863,15 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
-          background: isCurrentUserFace
-            ? 'linear-gradient(180deg, rgba(30, 41, 59, 0.97) 0%, rgba(15, 23, 42, 0.97) 100%)'
-            : 'linear-gradient(180deg, rgba(24, 33, 47, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%)',
+          background: isCurrentUserFace ? pt.faceBgActive : pt.faceBgInactive,
           border: isActive3DFace
-            ? '1.5px solid rgba(59, 130, 246, 0.7)'
+            ? pt.faceBorderActive
             : isCurrentUserFace
-            ? '1.5px solid rgba(16, 185, 129, 0.45)'
-            : '1px solid rgba(148, 163, 184, 0.22)',
+            ? pt.faceBorderMe
+            : pt.faceBorderDefault,
           borderRadius: '14px',
           overflow: 'hidden',
-          boxShadow: isActive3DFace
-            ? '0 14px 36px rgba(0, 0, 0, 0.55), 0 0 20px rgba(59, 130, 246, 0.18)'
-            : '0 8px 24px rgba(0, 0, 0, 0.4)',
+          boxShadow: isActive3DFace ? pt.faceShadowActive : pt.faceShadowDefault,
           transition: 'border-color 0.2s, box-shadow 0.2s',
           userSelect: 'none'
         }}
@@ -1734,11 +1887,11 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             justifyContent: 'space-between',
             padding: '10px 12px',
             background: isCurrentUserFace
-              ? 'rgba(16, 185, 129, 0.16)'
+              ? pt.faceHeaderMe
               : member.isCoach
-              ? 'rgba(139, 92, 246, 0.16)'
-              : 'rgba(30, 41, 59, 0.95)',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
+              ? pt.faceHeaderCoach
+              : pt.faceHeaderDefault,
+            borderBottom: `1px solid ${pt.borderSubtle}`,
             backdropFilter: 'blur(8px)',
             cursor: 'pointer'
           }}
@@ -1754,7 +1907,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               style={{
                 fontWeight: 800,
                 fontSize: '1.05rem',
-                color: isCurrentUserFace ? '#34d399' : member.isCoach ? '#c084fc' : '#f8fafc',
+                color: isCurrentUserFace ? pt.accentGreen : member.isCoach ? pt.accentPurple : pt.textPrimary,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis'
@@ -1769,18 +1922,18 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   padding: '1px 5px',
                   borderRadius: '4px',
                   background: 'rgba(139, 92, 246, 0.22)',
-                  color: '#c084fc',
+                  color: pt.accentPurple,
                   border: '1px solid rgba(139, 92, 246, 0.35)',
                   fontWeight: 700
                 }}
               >
-                Coach
+                {t('common.coach')}
               </span>
             )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600 }}>
+            <span style={{ fontSize: '0.72rem', color: pt.textSecondary, fontWeight: 600 }}>
               {playerSessions.length}
             </span>
             <button
@@ -1796,7 +1949,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 height: '28px',
                 borderRadius: '8px',
                 background: 'rgba(16, 185, 129, 0.16)',
-                color: '#34d399',
+                color: pt.accentGreen,
                 border: '1px solid rgba(16, 185, 129, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
@@ -1805,7 +1958,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 padding: 0,
                 margin: 0
               }}
-              title={`Extraire le PDF des séances de ${member.firstName}`}
+              title={t('prism.exportPdfFor', { name: member.firstName })}
             >
               <FileDown size={15} />
             </button>
@@ -1905,7 +2058,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 );
               }
 
-              const intensityCfg = getIntensityColor(session.intensity);
+              const intensityCfg = getIntensityColor(session.intensity, pt.isLight);
               const quickSliderKey = `row_${session.rowId}`;
               const isQuickSliderOpen = showIntensitySliderFor === quickSliderKey;
 
@@ -1914,14 +2067,11 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   key={session.rowId}
                   onClick={() => handleStartEditSession(session)}
                   style={{
-                    background:
-                      session.scope === 'club'
-                        ? 'rgba(30, 41, 59, 0.65)'
-                        : 'rgba(16, 185, 129, 0.08)',
+                    background: session.scope === 'club' ? pt.cardBg : pt.cardClubBg,
                     border:
                       session.scope === 'club'
-                        ? '1px solid rgba(148, 163, 184, 0.16)'
-                        : '1px solid rgba(16, 185, 129, 0.25)',
+                        ? `1px solid ${pt.cardBorder}`
+                        : '1px solid rgba(16, 185, 129, 0.3)',
                     borderRadius: '10px',
                     padding: '8px 9px',
                     cursor: canEdit ? 'pointer' : 'default',
@@ -1940,7 +2090,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   >
                     <div
                       style={{
-                        color: '#cbd5e1',
+                        color: pt.textSecondary,
                         fontWeight: 600,
                         fontSize: '0.74rem',
                         whiteSpace: 'nowrap',
@@ -1954,7 +2104,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
 
                     <div
                       style={{
-                        color: '#f8fafc',
+                        color: pt.textPrimary,
                         fontWeight: 700,
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
@@ -1967,7 +2117,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
 
                     <div
                       style={{
-                        color: '#93c5fd',
+                        color: pt.accentBlue,
                         fontWeight: 600,
                         fontSize: '0.75rem',
                         textAlign: 'right',
@@ -2015,11 +2165,11 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                             right: 0,
                             marginTop: '4px',
                             zIndex: 55,
-                            background: '#0f172a',
-                            border: '1px solid rgba(148, 163, 184, 0.35)',
+                            background: pt.modalBg,
+                            border: `1px solid ${pt.borderSubtle}`,
                             borderRadius: '10px',
                             padding: '8px 6px',
-                            boxShadow: '0 10px 24px rgba(0, 0, 0, 0.65)',
+                            boxShadow: '0 10px 24px rgba(0, 0, 0, 0.35)',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
@@ -2111,13 +2261,13 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   top: 0,
                   left: 0,
                   zIndex: 30,
-                  background: '#0f172a',
-                  borderBottom: '2px solid rgba(148, 163, 184, 0.28)',
-                  borderRight: '1px solid rgba(148, 163, 184, 0.25)',
+                  background: pt.tableHeaderDateBg,
+                  borderBottom: `2px solid ${pt.borderSubtle}`,
+                  borderRight: `1px solid ${pt.borderSubtle}`,
                   padding: '8px 10px',
                   textAlign: 'left',
                   fontWeight: 800,
-                  color: '#94a3b8',
+                  color: pt.textSecondary,
                   fontSize: '0.73rem',
                   textTransform: 'uppercase',
                   letterSpacing: '0.04em',
@@ -2125,7 +2275,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   minWidth: '108px'
                 }}
               >
-                Jour ({activeTeamDates.length})
+                {t('prism.table.dateCol')} ({activeTeamDates.length})
               </th>
 
               {/* Colonnes Joueurs + Coachs */}
@@ -2165,16 +2315,17 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                       background: isDraggingThis
                         ? 'rgba(56, 189, 248, 0.28)'
                         : isMe
-                        ? 'rgba(16, 185, 129, 0.22)'
+                        ? pt.faceHeaderMe
                         : member.isCoach
-                        ? 'rgba(139, 92, 246, 0.2)'
-                        : '#1e293b',
+                        ? pt.faceHeaderCoach
+                        : pt.tableHeaderColBg,
                       borderBottom: isDraggingThis
                         ? '2px solid #38bdf8'
                         : isDragTarget
                         ? '2px dashed #60a5fa'
-                        : '2px solid rgba(148, 163, 184, 0.28)',
-                      borderRight: '1px solid rgba(148, 163, 184, 0.16)',
+                        : `2px solid ${pt.borderSubtle}`,
+                      borderRight: `1px solid ${pt.borderSubtle}`,
+                      color: pt.textPrimary,
                       cursor: 'grab',
                       backdropFilter: 'blur(8px)',
                       transition: 'background 0.15s'
@@ -2293,7 +2444,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   <tr
                     key={dateIso}
                     style={{
-                      background: isEvenRow ? 'rgba(15, 23, 42, 0.55)' : 'rgba(30, 41, 59, 0.35)'
+                      background: isEvenRow ? pt.tableRowEvenBg : pt.tableRowOddBg
                     }}
                   >
                     {/* Cellule Date figée à gauche */}
@@ -2302,13 +2453,13 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                         position: 'sticky',
                         left: 0,
                         zIndex: 15,
-                        background: isEvenRow ? '#0f172a' : '#162032',
-                        borderRight: '1px solid rgba(148, 163, 184, 0.25)',
-                        borderBottom: '1px solid rgba(148, 163, 184, 0.12)',
+                        background: isEvenRow ? pt.tableStickyDateEvenBg : pt.tableStickyDateOddBg,
+                        borderRight: `1px solid ${pt.borderSubtle}`,
+                        borderBottom: `1px solid ${pt.borderSubtle}`,
                         padding: '5px 10px',
                         fontWeight: 700,
                         fontSize: '0.74rem',
-                        color: '#cbd5e1',
+                        color: pt.textPrimary,
                         whiteSpace: 'nowrap'
                       }}
                     >
@@ -2355,7 +2506,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                               }}
                             >
                               {daySessions.map(session => {
-                                const intensityCfg = getIntensityColor(session.intensity);
+                                const intensityCfg = getIntensityColor(session.intensity, pt.isLight);
                                 const tooltipParts = [
                                   `${session.activity} (${session.duration} min • Intensité ${session.intensity}/10)`
                                 ];
@@ -2384,7 +2535,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                                           : `1px solid ${intensityCfg.border}`,
                                       color:
                                         session.scope === 'club'
-                                          ? '#93c5fd'
+                                          ? pt.accentBlue
                                           : intensityCfg.text,
                                       fontSize: '0.73rem',
                                       fontWeight: 700,
@@ -2428,11 +2579,11 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
         position: 'fixed',
         inset: 0,
         zIndex: 9999,
-        background: 'radial-gradient(circle at 50% 25%, rgba(30, 41, 59, 0.97) 0%, rgba(9, 13, 22, 0.99) 100%)',
+        background: pt.backdropBg,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        color: '#f8fafc'
+        color: pt.textPrimary
       }}
     >
       {/* BARRE SUPÉRIEURE DE CONTRÔLE */}
@@ -2443,8 +2594,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
           justifyContent: 'space-between',
           padding: '12px 16px',
           paddingTop: 'max(12px, env(safe-area-inset-top))',
-          borderBottom: '1px solid rgba(148, 163, 184, 0.16)',
-          background: 'rgba(15, 23, 42, 0.85)',
+          borderBottom: pt.topbarBorder,
+          background: pt.topbarBg,
           backdropFilter: 'blur(10px)',
           zIndex: 30,
           gap: '10px',
@@ -2452,11 +2603,11 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <DashedCircleIcon size={22} style={{ color: '#60a5fa' }} />
+          <DashedCircleIcon size={22} style={{ color: pt.accentBlue }} />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-                Carnet — {team.name}
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: pt.textPrimary }}>
+                {t('prism.title', { team: team.name })}
               </h3>
               <span
                 style={{
@@ -2464,17 +2615,15 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   padding: '2px 7px',
                   borderRadius: '999px',
                   background: 'rgba(59, 130, 246, 0.18)',
-                  color: '#93c5fd',
+                  color: pt.accentBlue,
                   fontWeight: 700
                 }}
               >
                 {members.length} face{members.length > 1 ? 's' : ''}
               </span>
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-              {isUnfolded
-                ? 'Grand tableau synchronisé par jour • Cliquez sur une activité pour voir/modifier • Appui long sur un prénom pour réorganiser'
-                : 'Prisme 3D • Glisser latéralement ou ◀ ▶ pour tourner • Dézoomer ou Flèche Haut ↑ pour le grand tableau'}
+            <div style={{ fontSize: '0.72rem', color: pt.textSecondary }}>
+              {isUnfolded ? t('prism.hintFlat') : t('prism.hint3d')}
             </div>
           </div>
         </div>
@@ -2488,9 +2637,9 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 style={{
                   padding: '6px 10px',
                   borderRadius: '8px',
-                  background: 'rgba(30, 41, 59, 0.9)',
-                  border: '1px solid rgba(148, 163, 184, 0.25)',
-                  color: '#e2e8f0',
+                  background: pt.btnBg,
+                  border: `1px solid ${pt.btnBorder}`,
+                  color: pt.btnText,
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -2506,9 +2655,9 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 style={{
                   padding: '6px 10px',
                   borderRadius: '8px',
-                  background: 'rgba(30, 41, 59, 0.9)',
-                  border: '1px solid rgba(148, 163, 184, 0.25)',
-                  color: '#e2e8f0',
+                  background: pt.btnBg,
+                  border: `1px solid ${pt.btnBorder}`,
+                  color: pt.btnText,
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -2534,9 +2683,9 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 borderRadius: '8px',
                 fontSize: '0.78rem',
                 fontWeight: 700,
-                background: 'rgba(139, 92, 246, 0.2)',
-                border: '1px solid rgba(167, 139, 250, 0.45)',
-                color: '#c4b5fd',
+                background: 'rgba(139, 92, 246, 0.18)',
+                border: '1px solid rgba(139, 92, 246, 0.45)',
+                color: pt.accentPurple,
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2546,7 +2695,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               title="Importer plein de séances via une IA ou depuis Obsidian (API / Bulk)"
             >
               <Sparkles size={15} />
-              <span>Import IA</span>
+              <span>{t('prism.aiImport')}</span>
             </button>
           )}
 
@@ -2559,9 +2708,9 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               borderRadius: '8px',
               fontSize: '0.8rem',
               fontWeight: 700,
-              background: isUnfolded ? 'rgba(59, 130, 246, 0.22)' : 'rgba(30, 41, 59, 0.9)',
-              border: isUnfolded ? '1px solid #60a5fa' : '1px solid rgba(148, 163, 184, 0.3)',
-              color: isUnfolded ? '#93c5fd' : '#e2e8f0',
+              background: isUnfolded ? 'rgba(59, 130, 246, 0.2)' : pt.btnBg,
+              border: isUnfolded ? `1px solid ${pt.accentBlue}` : `1px solid ${pt.btnBorder}`,
+              color: isUnfolded ? pt.accentBlue : pt.btnText,
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
@@ -2571,7 +2720,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             title={isUnfolded ? 'Replier en prisme 3D (Flèche Bas)' : 'Déplier en grand tableau synchronisé (Flèche Haut / Dézoom)'}
           >
             {isUnfolded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            <span>{isUnfolded ? 'Replier 3D' : 'Déplier (Tableau)'}</span>
+            <span>{isUnfolded ? t('prism.view3d') : t('prism.viewFlat')}</span>
           </button>
 
           <button
@@ -2607,8 +2756,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             gap: '6px',
             padding: '8px 16px',
             overflowX: 'auto',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.12)',
-            background: 'rgba(15, 23, 42, 0.6)',
+            borderBottom: `1px solid ${pt.borderSubtle}`,
+            background: pt.subBarBg,
             zIndex: 25,
             flexShrink: 0
           }}
@@ -2629,14 +2778,14 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                   background: isSelected
                     ? 'var(--primary-color)'
                     : isMe
-                    ? 'rgba(16, 185, 129, 0.2)'
-                    : 'rgba(30, 41, 59, 0.8)',
-                  color: isSelected ? '#fff' : isMe ? '#34d399' : '#cbd5e1',
+                    ? 'rgba(16, 185, 129, 0.18)'
+                    : pt.pillBg,
+                  color: isSelected ? '#fff' : isMe ? pt.accentGreen : pt.pillText,
                   border: isSelected
                     ? '1px solid #60a5fa'
                     : isMe
                     ? '1px solid rgba(16, 185, 129, 0.4)'
-                    : '1px solid rgba(148, 163, 184, 0.2)',
+                    : `1px solid ${pt.borderSubtle}`,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
                   margin: 0,
@@ -2782,15 +2931,16 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             style={{
               width: '100%',
               maxWidth: '400px',
-              background: '#1e293b',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
+              background: pt.modalBg,
+              border: `1px solid ${pt.borderSubtle}`,
               borderRadius: '14px',
               padding: '16px',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6)'
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
+              color: pt.textPrimary
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <strong style={{ fontSize: '0.95rem', color: '#f8fafc' }}>
+              <strong style={{ fontSize: '0.95rem', color: pt.textPrimary }}>
                 {members.find(m => m.id === viewingSession.playerId)?.firstName} — {formatNotebookDate(viewingSession.date)}
               </strong>
               <button
@@ -2799,7 +2949,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: '#94a3b8',
+                  color: pt.textSecondary,
                   cursor: 'pointer',
                   padding: '4px',
                   margin: 0
@@ -2813,29 +2963,29 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 style={{
                   padding: '4px 10px',
                   borderRadius: '6px',
-                  background: 'rgba(59, 130, 246, 0.2)',
-                  color: '#93c5fd',
+                  background: 'rgba(59, 130, 246, 0.18)',
+                  color: pt.accentBlue,
                   fontWeight: 700,
                   fontSize: '0.82rem'
                 }}
               >
                 {viewingSession.activity}
               </span>
-              <span style={{ color: '#cbd5e1', fontSize: '0.82rem', fontWeight: 600 }}>
-                Durée : {viewingSession.duration} min
+              <span style={{ color: pt.textSecondary, fontSize: '0.82rem', fontWeight: 600 }}>
+                {t('prism.form.duration')}: {viewingSession.duration} min
               </span>
               <span
                 style={{
                   padding: '3px 8px',
                   borderRadius: '6px',
-                  background: getIntensityColor(viewingSession.intensity).bg,
-                  border: `1px solid ${getIntensityColor(viewingSession.intensity).border}`,
-                  color: getIntensityColor(viewingSession.intensity).text,
+                  background: getIntensityColor(viewingSession.intensity, pt.isLight).bg,
+                  border: `1px solid ${getIntensityColor(viewingSession.intensity, pt.isLight).border}`,
+                  color: getIntensityColor(viewingSession.intensity, pt.isLight).text,
                   fontWeight: 800,
                   fontSize: '0.78rem'
                 }}
               >
-                Intensité {viewingSession.intensity}/10
+                {viewingSession.intensity}/10
               </span>
             </div>
             {viewingSession.comment ? (
@@ -2843,8 +2993,9 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 style={{
                   padding: '10px',
                   borderRadius: '8px',
-                  background: 'rgba(15, 23, 42, 0.7)',
-                  color: '#e2e8f0',
+                  background: pt.inputBg,
+                  border: `1px solid ${pt.borderSubtle}`,
+                  color: pt.textPrimary,
                   fontSize: '0.82rem',
                   lineHeight: 1.45
                 }}
@@ -2852,7 +3003,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 {viewingSession.comment}
               </div>
             ) : (
-              <div style={{ color: '#64748b', fontSize: '0.8rem', fontStyle: 'italic' }}>
+              <div style={{ color: pt.textMuted, fontSize: '0.8rem', fontStyle: 'italic' }}>
                 Aucun commentaire sur cette séance.
               </div>
             )}
@@ -2883,12 +3034,12 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               maxWidth: '640px',
               maxHeight: '90vh',
               overflowY: 'auto',
-              background: '#0f172a',
+              background: pt.modalBg,
               border: '1px solid rgba(139, 92, 246, 0.45)',
               borderRadius: '16px',
               padding: '20px',
-              boxShadow: '0 24px 48px rgba(0, 0, 0, 0.7)',
-              color: '#f8fafc'
+              boxShadow: '0 24px 48px rgba(0, 0, 0, 0.45)',
+              color: pt.textPrimary
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>

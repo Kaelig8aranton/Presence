@@ -10,8 +10,9 @@ import {
   Shield, History, Users, LogOut, KeyRound, Brain,
   ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
   Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity,
-  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff
+  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe
 } from 'lucide-react';
+import { useLanguage, LANGUAGE_OPTIONS, type AppLanguage } from '../context/LanguageContext';
 import { ServerTrafficSection } from '../components/ServerTrafficSection';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { PositionBufferManager } from '../components/PositionBufferManager';
@@ -99,6 +100,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   } = useData();
 
   const { user, token, logout, updateUserSession } = useAuth();
+  const { language, setLanguage, t, currentLanguageOption } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sqlFileInputRef = useRef<HTMLInputElement>(null);
   const notesFileInputRef = useRef<HTMLInputElement>(null);
@@ -2130,8 +2132,17 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
     },
     {
       id: 'appearance',
-      title: 'Apparence',
-      subtitle: `Thème actuel : ${theme === 'system' ? 'Système' : theme === 'light' ? 'Clair' : theme === 'oled' ? 'Noir OLED' : 'Sombre'}`,
+      title: t('settings.section.appearance.title'),
+      subtitle: t('settings.section.appearance.subtitle', {
+        theme:
+          theme === 'system'
+            ? t('settings.theme.system')
+            : theme === 'light'
+              ? t('settings.theme.light')
+              : theme === 'oled'
+                ? t('settings.theme.oled')
+                : t('settings.theme.dark')
+      }),
       icon: Palette,
       color: '#a855f7',
       bgColor: 'rgba(168, 85, 247, 0.15)',
@@ -2175,17 +2186,28 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
     },
     {
       id: 'server_traffic',
-      title: 'Affluence & Charge Serveur',
-      subtitle: 'Historique des connexions simultanées, pic maximal et durée',
+      title: t('settings.section.traffic.title'),
+      subtitle: t('settings.section.traffic.subtitle'),
       icon: Activity,
       color: '#06b6d4',
       bgColor: 'rgba(6, 182, 212, 0.15)',
       visible: user?.role === 'admin'
     },
     {
+      id: 'language',
+      title: t('settings.section.language.title'),
+      subtitle: t('settings.section.language.subtitle', {
+        language: `${currentLanguageOption.flag} ${currentLanguageOption.nativeName}`
+      }),
+      icon: Globe,
+      color: '#14b8a6',
+      bgColor: 'rgba(20, 184, 166, 0.15)',
+      visible: true
+    },
+    {
       id: 'bug_report',
-      title: 'Signaler un bug',
-      subtitle: 'Envoyer un rapport ou une suggestion avec capture',
+      title: t('settings.section.bug.title'),
+      subtitle: t('settings.section.bug.subtitle'),
       icon: Bug,
       color: '#ef4444',
       bgColor: 'rgba(239, 68, 68, 0.15)',
@@ -2219,7 +2241,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       {activeSection === null ? (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', marginBottom: '20px' }}>
-            <h2 style={{ margin: 0 }}>Paramètres</h2>
+            <h2 style={{ margin: 0 }}>{t('settings.title')}</h2>
             <OnlineBadge />
           </div>
 
@@ -3117,16 +3139,16 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
           {activeSection === 'appearance' && (
             <div className="event-card">
               <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
-                Apparence
+                {t('settings.section.appearance.title')}
               </h3>
 
               <div style={{ maxWidth: '300px' }}>
-                <label htmlFor="theme-select" style={{ display: 'block', marginBottom: '6px' }}>Thème visuel :</label>
+                <label htmlFor="theme-select" style={{ display: 'block', marginBottom: '6px' }}>{t('settings.theme.label')}</label>
                 <select id="theme-select" value={theme} onChange={(e) => setTheme(e.target.value)} style={{ marginBottom: 0 }}>
-                  <option value="system">Système</option>
-                  <option value="light">Clair</option>
-                  <option value="dark">Sombre</option>
-                  <option value="oled">Noir OLED</option>
+                  <option value="system">{t('settings.theme.system')}</option>
+                  <option value="light">{t('settings.theme.light')}</option>
+                  <option value="dark">{t('settings.theme.dark')}</option>
+                  <option value="oled">{t('settings.theme.oled')}</option>
                 </select>
               </div>
             </div>
@@ -4535,29 +4557,82 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
             </div>
           )}
 
+          {/* 7.2 SECTION LANGUE */}
+          {activeSection === 'language' && (
+            <div className="event-card" style={{ marginBottom: '16px' }}>
+              <h3 style={{ fontSize: '1.1rem', margin: '0 0 8px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Globe size={20} style={{ color: '#14b8a6' }} />
+                <span>{t('settings.language.heading')}</span>
+              </h3>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+                {t('settings.language.description')}
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '10px', marginBottom: '16px' }}>
+                {LANGUAGE_OPTIONS.map(opt => {
+                  const isSelected = language === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => setLanguage(opt.code as AppLanguage)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        padding: '12px 14px',
+                        borderRadius: '12px',
+                        background: isSelected ? 'rgba(20, 184, 166, 0.16)' : 'var(--list-bg)',
+                        border: isSelected ? '1.5px solid #14b8a6' : '1px solid var(--surface-border)',
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        margin: 0
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ fontSize: '1.35rem', lineHeight: 1 }}>{opt.flag}</span>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{opt.nativeName}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{opt.label}</div>
+                        </div>
+                      </div>
+                      {isSelected && <CheckCircle2 size={18} style={{ color: '#14b8a6', flexShrink: 0 }} />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: '0.82rem', color: '#14b8a6', fontWeight: 600 }}>
+                {t('settings.language.saved', { language: `${currentLanguageOption.flag} ${currentLanguageOption.nativeName}` })}
+              </div>
+            </div>
+          )}
+
           {/* 8. SECTION SIGNALER UN BUG */}
           {activeSection === 'bug_report' && user && (
             <div className="event-card" style={{ marginBottom: '16px' }}>
               <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
-                Signaler un Bug ou faire une suggestion
+                {t('settings.bug.heading')}
               </h3>
               <form onSubmit={handleBugReportSubmit}>
-                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Description du problème :</label>
+                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>{t('settings.bug.descLabel')}</label>
                 <textarea 
                   value={bugReportText}
                   onChange={(e) => setBugReportText(e.target.value)}
-                  placeholder="Décrivez le problème rencontré ou votre suggestion..."
+                  placeholder={t('settings.bug.descPlaceholder')}
                   rows={4}
                   style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid var(--surface-border)', background: 'var(--input-bg)', color: 'var(--input-color)', marginBottom: '12px' }}
                 />
-                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Pièce jointe (capture d'écran, etc.) :</label>
+                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>{t('settings.bug.fileLabel')}</label>
                 <input 
                   type="file" 
                   onChange={(e) => setBugReportFile(e.target.files ? e.target.files[0] : null)}
                   style={{ display: 'block', marginBottom: '16px', color: 'var(--text-primary)' }}
                 />
                 <button type="submit" className="btn-primary" style={{ padding: '8px 16px' }}>
-                  Envoyer le rapport
+                  {t('settings.bug.submit')}
                 </button>
               </form>
 
