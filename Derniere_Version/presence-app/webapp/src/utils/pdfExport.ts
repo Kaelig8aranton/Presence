@@ -621,14 +621,35 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
 
   pagesOps.push(currentOps);
 
-  // Pied de page sur chaque page
+  // Pied de page sur chaque page avec watermark cliquable vers https://presence.baranton.com
   const totalPages = pagesOps.length;
+  const watermarkUrl = 'https://presence.baranton.com';
+  const watermarkWidth = 110.5; // Largeur exacte en Helvetica-Bold 7.6pt
   pagesOps.forEach((ops, pageIdx) => {
     currentOps = ops;
     drawLine(MARGIN_X, PAGE_H - 30, PAGE_W - MARGIN_X, PAGE_H - 30, [0.84, 0.87, 0.92], 0.5);
+
+    // Watermark lien https://presence.baranton.com en bas à gauche
     drawText(
-      `Presence App — Carnet de ${fullName} (${formatShortFrDate(breakdown.effectiveStartIso)} au ${formatShortFrDate(breakdown.effectiveEndIso)})`,
+      watermarkUrl,
       MARGIN_X,
+      PAGE_H - 18,
+      7.6,
+      [0.22, 0.45, 0.82],
+      true
+    );
+    drawLine(
+      MARGIN_X,
+      PAGE_H - 16.2,
+      MARGIN_X + watermarkWidth,
+      PAGE_H - 16.2,
+      [0.22, 0.45, 0.82],
+      0.45
+    );
+
+    drawText(
+      `— Carnet de ${fullName} (${formatShortFrDate(breakdown.effectiveStartIso)} au ${formatShortFrDate(breakdown.effectiveEndIso)})`,
+      MARGIN_X + watermarkWidth + 4,
       PAGE_H - 18,
       7.6,
       [0.5, 0.55, 0.62],
@@ -642,14 +663,14 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
   const pageObjNums: number[] = [];
 
   for (let i = 0; i < totalPages; i++) {
-    const pageObjNum = 5 + i * 2;
-    const contentObjNum = 6 + i * 2;
+    const pageObjNum = 6 + i * 2;
+    const contentObjNum = 7 + i * 2;
     pageObjNums.push(pageObjNum);
 
     const streamContent = pagesOps[i].join('\n');
     const pageDict =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W.toFixed(2)} ${PAGE_H.toFixed(2)}] ` +
-      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjNum} 0 R >>`;
+      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Annots [5 0 R] /Contents ${contentObjNum} 0 R >>`;
     const contentDict = `<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream`;
 
     objects[pageObjNum] = pageDict;
@@ -660,8 +681,9 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
   objects[2] = `<< /Type /Pages /Kids [${pageObjNums.map(n => `${n} 0 R`).join(' ')}] /Count ${totalPages} >>`;
   objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  objects[5] = `<< /Type /Annot /Subtype /Link /Rect [${MARGIN_X.toFixed(2)} 10.00 ${(MARGIN_X + watermarkWidth + 2).toFixed(2)} 26.00] /Border [0 0 0] /A << /Type /Action /S /URI /URI (${watermarkUrl}) >> >>`;
 
-  const maxObjNum = 4 + totalPages * 2;
+  const maxObjNum = 5 + totalPages * 2;
   let pdfStr = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
   const offsets: number[] = [0];
 
