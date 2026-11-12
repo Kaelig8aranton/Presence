@@ -50,6 +50,9 @@ interface UnifiedFaceSession {
   comment: string;
   scope: 'club' | 'team';
   isSharedEvent: boolean;
+  lateMins?: number;
+  earlyDeparture?: string;
+  earlyDepartureMissedMins?: number;
 }
 
 /** Icône exigée : cercle en pointillés longs */
@@ -745,7 +748,7 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     [user]
   );
 
-  // Calcul de la durée sportive d'un événement pour un joueur (identique aux stats Players.tsx / Teams.tsx)
+  // Calcul de la durée sportive effective d'un événement pour un joueur (en soustrayant retards et départs anticipés)
   const computePlayerEventSportMinutes = useCallback(
     (ev: EventData, playerId: string): number => {
       const totalMinsEvent = getEventTotalMinutes(ev);
@@ -758,15 +761,15 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
         baseSportMins = evMatchs.reduce((sum, m) => sum + m.halfTimeDuration * 2 + m.pauseDuration, 0);
       }
 
+      const isNotPlaying = ev.joueursNonJoueurs?.includes(playerId);
+      if (isNotPlaying) return 0;
+
       const departureTime = ev.departAnticipe?.[playerId];
       const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
       const lateMins = ev.retard?.[playerId] || 0;
-      const totalAbsenceMins = missedMins + lateMins;
-      const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
-      const remainingAbsenceAfterNonEffort = Math.max(0, totalAbsenceMins - nonEffortMins);
-      const isNotPlaying = ev.joueursNonJoueurs?.includes(playerId);
-      const actualMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsenceAfterNonEffort);
-      return actualMins > 0 ? actualMins : baseSportMins || totalMinsEvent || 60;
+      const base = baseSportMins > 0 ? baseSportMins : totalMinsEvent;
+      if (base <= 0) return 60;
+      return Math.max(0, base - missedMins - lateMins);
     },
     [data.matchs]
   );
@@ -802,7 +805,22 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
         const meta = metaByKey.get(metaKey);
         const cleanAct = (ev.type || '').replace(/^\u200B/, '').trim() || 'Séance';
         const evComment = parseComment(ev.commentaire).text || '';
-        const duration = meta?.duration && meta.duration > 0 ? meta.duration : computePlayerEventSportMinutes(ev, pid);
+        const lateMins = ev.retard?.[pid] || 0;
+        const earlyDeparture = ev.departAnticipe?.[pid] || '';
+        const earlyDepartureMissedMins = earlyDeparture ? getDurationMinutes(earlyDeparture, ev.endTime) : 0;
+        const computedDuration = computePlayerEventSportMinutes(ev, pid);
+        const rawBaseEventMins =
+          ev.effortDuration !== undefined && ev.effortDuration !== null
+            ? ev.effortDuration
+            : getEventTotalMinutes(ev);
+        // Si des retards/départs anticipés existent et que la métadonnée stockait encore la durée brute de l'événement, on applique la durée calculée
+        const hasDeductions = lateMins > 0 || earlyDepartureMissedMins > 0 || ev.joueursNonJoueurs?.includes(pid);
+        const duration =
+          meta?.duration !== undefined &&
+          meta.duration > 0 &&
+          !(hasDeductions && meta.duration === rawBaseEventMins)
+            ? meta.duration
+            : computedDuration;
         const intensity = meta?.intensity !== undefined ? meta.intensity : 7;
         const comment = meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment;
         const isShared = ev.scope === 'club' || !ev.scope || presents.length > 1;
@@ -819,7 +837,10 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
           intensity,
           comment,
           scope: ev.scope === 'team' ? 'team' : 'club',
-          isSharedEvent: isShared
+          isSharedEvent: isShared,
+          lateMins,
+          earlyDeparture: earlyDeparture || undefined,
+          earlyDepartureMissedMins
         });
       }
     }
@@ -2206,15 +2227,40 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                     </div>
                   </div>
 
+                  {/* Indicateur Retard / Départ anticipé si applicable */}
+                  {((session.lateMins && session.lateMins > 0) || session.earlyDeparture) && (
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '4px',
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        color: pt.isLight ? '#b45309' : '#fbbf24'
+                      }}
+                    >
+                      {session.lateMins && session.lateMins > 0 ? (
+                        <span>Retard -{session.lateMins}m</span>
+                      ) : null}
+                      {session.earlyDeparture ? (
+                        <span>
+                          Départ {session.earlyDeparture.replace(':', 'h')}
+                          {session.earlyDepartureMissedMins ? ` (-${session.earlyDepartureMissedMins}m)` : ''}
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+
                   {/* Ligne 2 : Buffer commentaire sur toute la largeur en dessous des 4 cases */}
                   {session.comment && (
                     <div
                       style={{
                         marginTop: '6px',
                         paddingTop: '5px',
-                        borderTop: '1px dashed rgba(148, 163, 184, 0.18)',
+                        borderTop: `1px dashed ${pt.borderSubtle}`,
                         fontSize: '0.75rem',
-                        color: '#94a3b8',
+                        color: pt.textSecondary,
                         lineHeight: 1.35,
                         wordBreak: 'break-word'
                       }}

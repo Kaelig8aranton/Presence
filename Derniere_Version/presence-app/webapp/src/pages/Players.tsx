@@ -690,15 +690,17 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                         const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
                         baseSportMins = evMatchs.reduce((sum, m) => sum + m.halfTimeDuration * 2 + m.pauseDuration, 0);
                       }
+                      const isNotPlaying = ev.joueursNonJoueurs?.includes(activePlayer.id);
                       const departureTime = ev.departAnticipe?.[activePlayer.id];
                       const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
                       const lateMins = ev.retard?.[activePlayer.id] || 0;
-                      const totalAbsenceMins = missedMins + lateMins;
-                      const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
-                      const remainingAbsence = Math.max(0, totalAbsenceMins - nonEffortMins);
-                      const isNotPlaying = ev.joueursNonJoueurs?.includes(activePlayer.id);
-                      const actualMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsence);
-                      const duration = meta?.duration && meta.duration > 0 ? meta.duration : actualMins || baseSportMins || 60;
+                      const base = baseSportMins > 0 ? baseSportMins : totalMinsEvent;
+                      const actualMins = isNotPlaying ? 0 : Math.max(0, base - missedMins - lateMins);
+                      const hasDeductions = lateMins > 0 || missedMins > 0 || isNotPlaying;
+                      const duration =
+                        meta?.duration && meta.duration > 0 && !(hasDeductions && meta.duration === base)
+                          ? meta.duration
+                          : actualMins;
                       const evComment = parseComment(ev.commentaire).text || '';
 
                       return {

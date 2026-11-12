@@ -65,11 +65,12 @@ export function getLastNWeeks(n: number): string[] {
   return weeks;
 }
 
-// Durée en minutes entre deux horaires HH:MM
+// Durée en minutes entre deux horaires HH:MM (ou HHhMM)
 export function getDurationMinutes(start: string, end: string): number {
   if (!start || !end) return 0;
-  const [h1, m1] = start.split(':').map(Number);
-  const [h2, m2] = end.split(':').map(Number);
+  const norm = (t: string) => t.trim().toLowerCase().replace('h', ':');
+  const [h1, m1] = norm(start).split(':').map(Number);
+  const [h2, m2] = norm(end).split(':').map(Number);
   if (isNaN(h1) || isNaN(m1) || isNaN(h2) || isNaN(m2)) return 0;
   let d = (h2 * 60 + m2) - (h1 * 60 + m1);
   if (d < 0) d += 24 * 60; // gestion passage minuit
