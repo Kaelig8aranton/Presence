@@ -14,8 +14,6 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
-  Maximize2,
-  Minimize2,
   GripHorizontal,
   Sparkles,
   Copy,
@@ -69,6 +67,52 @@ export const DashedCircleIcon: React.FC<{ size?: number; style?: React.CSSProper
     style={{ flexShrink: 0, ...style }}
   >
     <circle cx="12" cy="12" r="9.5" strokeDasharray="6.5 3.8" />
+  </svg>
+);
+
+/** Icône prisme à base pentagonale */
+const PentagonalPrismIcon: React.FC<{ size?: number; style?: React.CSSProperties }> = ({ size = 18, style }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    style={{ flexShrink: 0, ...style }}
+  >
+    {/* Base supérieure pentagonale */}
+    <polygon points="12,2.5 20,6.5 17.5,11.5 6.5,11.5 4,6.5" />
+    {/* Arêtes verticales */}
+    <line x1="4" y1="6.5" x2="4" y2="16.5" />
+    <line x1="20" y1="6.5" x2="20" y2="16.5" />
+    <line x1="6.5" y1="11.5" x2="6.5" y2="21.5" />
+    <line x1="17.5" y1="11.5" x2="17.5" y2="21.5" />
+    {/* Base inférieure visible */}
+    <polyline points="4,16.5 6.5,21.5 17.5,21.5 20,16.5" />
+  </svg>
+);
+
+/** Icône quadrillage / tableau */
+const GridTableIcon: React.FC<{ size?: number; style?: React.CSSProperties }> = ({ size = 18, style }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    style={{ flexShrink: 0, ...style }}
+  >
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <line x1="3" y1="9" x2="21" y2="9" />
+    <line x1="3" y1="15" x2="21" y2="15" />
+    <line x1="9" y1="3" x2="9" y2="21" />
+    <line x1="15" y1="3" x2="15" y2="21" />
   </svg>
 );
 
@@ -2655,14 +2699,14 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap', flexShrink: 0 }}>
           {!isUnfolded && numFaces > 1 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <button
                 type="button"
                 onClick={() => rotateBySteps(-1)}
                 style={{
-                  padding: '6px 10px',
+                  padding: '6px 8px',
                   borderRadius: '8px',
                   background: pt.btnBg,
                   border: `1px solid ${pt.btnBorder}`,
@@ -2680,7 +2724,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 type="button"
                 onClick={() => rotateBySteps(1)}
                 style={{
-                  padding: '6px 10px',
+                  padding: '6px 8px',
                   borderRadius: '8px',
                   background: pt.btnBg,
                   border: `1px solid ${pt.btnBorder}`,
@@ -2706,7 +2750,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 setShowAiImportModal(true);
               }}
               style={{
-                padding: '7px 11px',
+                padding: '6px 9px',
                 borderRadius: '8px',
                 fontSize: '0.78rem',
                 fontWeight: 700,
@@ -2716,24 +2760,25 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '4px',
                 margin: 0
               }}
               title="Importer plein de séances via une IA ou depuis Obsidian (API / Bulk)"
             >
-              <Sparkles size={15} />
-              <span>{t('prism.aiImport')}</span>
+              <Sparkles size={14} />
+              <span>IA</span>
             </button>
           )}
 
-          {/* Bouton Déplier à plat / Replier en 3D */}
+          {/* Bouton Déplier à plat (quadrillage) / Replier en 3D (prisme pentagonal) */}
           <button
             type="button"
             onClick={() => setIsUnfolded(prev => !prev)}
             style={{
-              padding: '7px 12px',
+              width: '34px',
+              height: '34px',
+              padding: 0,
               borderRadius: '8px',
-              fontSize: '0.8rem',
               fontWeight: 700,
               background: isUnfolded ? 'rgba(59, 130, 246, 0.2)' : pt.btnBg,
               border: isUnfolded ? `1px solid ${pt.accentBlue}` : `1px solid ${pt.btnBorder}`,
@@ -2741,13 +2786,12 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              justifyContent: 'center',
               margin: 0
             }}
-            title={isUnfolded ? 'Replier en prisme 3D (Flèche Bas)' : 'Déplier en grand tableau synchronisé (Flèche Haut / Dézoom)'}
+            title={isUnfolded ? t('prism.view3d') : t('prism.viewFlat')}
           >
-            {isUnfolded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            <span>{isUnfolded ? t('prism.view3d') : t('prism.viewFlat')}</span>
+            {isUnfolded ? <PentagonalPrismIcon size={18} /> : <GridTableIcon size={17} />}
           </button>
 
           <button
