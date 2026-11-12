@@ -2,8 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ArrowLeft, Calendar } from 'lucide-react';
+import { Plus, ArrowLeft, Calendar, FileDown } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
+import { parseComment } from '../utils/commentUtils';
+import { downloadPlayerNotebookPdf } from '../utils/pdfExport';
+import { formatNotebookDate } from '../components/TeamPrismNotebookModal';
 import { PositionBufferManager } from '../components/PositionBufferManager';
 import type { PlayerData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -650,15 +653,93 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
             >
               <ArrowLeft size={16} /> Retour
             </button>
-            {user && (
-              <button 
-                onClick={() => handleOpenEdit(activePlayer)} 
-                className="btn-primary"
-                style={{ margin: 0, padding: '8px 16px', fontSize: '0.85rem' }}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={async () => {
+                  let nbEntries: any[] = [];
+                  try {
+                    const res = await fetch('/api/notebook', {
+                      headers: token ? { Authorization: `Bearer ${token}` } : {}
+                    });
+                    if (res.ok) {
+                      const json = await res.json();
+                      nbEntries = Array.isArray(json.entries) ? json.entries : [];
+                    }
+                  } catch {}
+
+                  const metaMap = new Map<string, any>();
+                  nbEntries.forEach(e => metaMap.set(e.id, e));
+
+                  const pdfSessions = data.events
+                    .filter(ev => ev.date && ev.is_canceled !== 1 && isPastEvent(ev) && ev.joueursPresents?.includes(activePlayer.id))
+                    .map(ev => {
+                      const meta = metaMap.get(`meta_${activePlayer.id}_${ev.id}`);
+                      const totalMinsEvent = getEventTotalMinutes(ev);
+                      const isMatchBased = ev.type === 'Tournois' || ev.type === 'championnat';
+                      let baseSportMins =
+                        ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMinsEvent;
+                      if (isMatchBased && (ev.effortDuration === undefined || ev.effortDuration === null)) {
+                        const evMatchs = data.matchs.filter(m => m.event_id === ev.id && m.is_deleted !== 1);
+                        baseSportMins = evMatchs.reduce((sum, m) => sum + m.halfTimeDuration * 2 + m.pauseDuration, 0);
+                      }
+                      const departureTime = ev.departAnticipe?.[activePlayer.id];
+                      const missedMins = departureTime ? getDurationMinutes(departureTime, ev.endTime) : 0;
+                      const lateMins = ev.retard?.[activePlayer.id] || 0;
+                      const totalAbsenceMins = missedMins + lateMins;
+                      const nonEffortMins = Math.max(0, totalMinsEvent - baseSportMins);
+                      const remainingAbsence = Math.max(0, totalAbsenceMins - nonEffortMins);
+                      const isNotPlaying = ev.joueursNonJoueurs?.includes(activePlayer.id);
+                      const actualMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - remainingAbsence);
+                      const duration = meta?.duration && meta.duration > 0 ? meta.duration : actualMins || baseSportMins || 60;
+                      const evComment = parseComment(ev.commentaire).text || '';
+
+                      return {
+                        date: ev.date,
+                        formattedDate: formatNotebookDate(ev.date),
+                        activity: (ev.type || '').replace(/^\u200B/, '').trim() || 'Séance',
+                        duration,
+                        intensity: meta?.intensity !== undefined ? meta.intensity : 7,
+                        comment: meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment,
+                        scope: (ev.scope === 'team' ? 'team' : 'club') as 'club' | 'team'
+                      };
+                    });
+
+                  downloadPlayerNotebookPdf({
+                    playerFirstName: activePlayer.firstName,
+                    playerLastName: activePlayer.lastName,
+                    teamName: activePlayer.teams?.join(', '),
+                    sessions: pdfSessions
+                  });
+                }}
+                style={{
+                  margin: 0,
+                  padding: '8px 14px',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  color: '#34d399',
+                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+                title="Extraire un PDF récapitulatif de toutes les séances du joueur"
               >
-                Modifier le joueur
+                <FileDown size={16} /> Extraire Carnet PDF
               </button>
-            )}
+              {user && (
+                <button 
+                  onClick={() => handleOpenEdit(activePlayer)} 
+                  className="btn-primary"
+                  style={{ margin: 0, padding: '8px 16px', fontSize: '0.85rem' }}
+                >
+                  Modifier le joueur
+                </button>
+              )}
+            </div>
           </div>
 
           <h3 style={{ fontSize: '1.5rem', marginBottom: '8px' }}>

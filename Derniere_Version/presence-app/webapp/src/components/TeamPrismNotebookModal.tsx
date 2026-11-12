@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import type { TeamData, EventData } from '../types';
 import { isPastEvent, getEventTotalMinutes, getDurationMinutes } from '../utils/dateUtils';
 import { parseComment } from '../utils/commentUtils';
+import { downloadPlayerNotebookPdf } from '../utils/pdfExport';
 import {
   Plus,
   X,
@@ -16,7 +17,8 @@ import {
   GripHorizontal,
   Sparkles,
   Copy,
-  Upload
+  Upload,
+  FileDown
 } from 'lucide-react';
 
 export interface NotebookEntry {
@@ -1099,6 +1101,28 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     }
   };
 
+  // Extraction PDF du carnet d'entraînement d'un joueur
+  const handleExportPlayerPdf = useCallback(
+    (member: { id: string; firstName: string; lastName: string }) => {
+      const playerSessions = sessionsByPlayer[member.id] || [];
+      downloadPlayerNotebookPdf({
+        playerFirstName: member.firstName,
+        playerLastName: member.lastName,
+        teamName: team.name,
+        sessions: playerSessions.map(s => ({
+          date: s.date,
+          formattedDate: formatNotebookDate(s.date),
+          activity: s.activity,
+          duration: s.duration,
+          intensity: s.intensity,
+          comment: s.comment,
+          scope: s.scope
+        }))
+      });
+    },
+    [sessionsByPlayer, team.name]
+  );
+
   // --- FONCTIONS D'IMPORT IA / BULK ---
   const buildAiPromptText = () => {
     const memberNames = members
@@ -1752,6 +1776,30 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600 }}>
               {playerSessions.length}
             </span>
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                handleExportPlayerPdf(member);
+              }}
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '8px',
+                background: 'rgba(16, 185, 129, 0.16)',
+                color: '#34d399',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                padding: 0,
+                margin: 0
+              }}
+              title={`Extraire le PDF des séances de ${member.firstName}`}
+            >
+              <FileDown size={15} />
+            </button>
             {canEdit && (
               <button
                 type="button"
@@ -2150,6 +2198,30 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                         <span style={{ fontSize: '0.66rem', color: '#94a3b8', fontWeight: 600 }}>
                           {totalCount}
                         </span>
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleExportPlayerPdf(member);
+                          }}
+                          style={{
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '5px',
+                            background: 'rgba(16, 185, 129, 0.16)',
+                            color: '#34d399',
+                            border: '1px solid rgba(16, 185, 129, 0.35)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                            margin: 0
+                          }}
+                          title={`Extraire le PDF des séances de ${member.firstName}`}
+                        >
+                          <FileDown size={11} />
+                        </button>
                         {canEdit && (
                           <button
                             type="button"
