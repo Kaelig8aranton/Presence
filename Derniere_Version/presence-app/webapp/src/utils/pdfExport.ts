@@ -1,7 +1,9 @@
 /**
  * Générateur de PDF vectoriel autonome (A4 Portrait, standard PDF 1.4 avec WinAnsiEncoding).
- * Permet d'extraire proprement le carnet d'entraînement d'un joueur sous forme de tableau
- * paginé, prêt à être partagé avec un coach externe, sans dépendance lourde.
+ * Permet d'extraire proprement le carnet d'entraînement d'un joueur sur une plage de dates donnée :
+ * - Bandeau d'en-tête et indicateurs globaux sur la période
+ * - Tableau de synthèse par activité (Durée totale sur la plage + Durée moyenne / semaine)
+ * - Tableau détaillé de toutes les séances de la plage
  */
 
 export interface PlayerPdfSessionRow {
@@ -19,6 +21,15 @@ export interface ExportPlayerNotebookPdfOptions {
   playerLastName?: string;
   teamName?: string;
   sessions: PlayerPdfSessionRow[];
+  startDate?: string; // YYYY-MM-DD (début de la plage choisie)
+  endDate?: string; // YYYY-MM-DD (fin de la plage choisie)
+}
+
+export interface ActivityBreakdownRow {
+  activity: string;
+  count: number;
+  totalMinutes: number;
+  weeklyAvgMinutes: number;
 }
 
 // Table de correspondance Unicode -> octet Windows-1252 (WinAnsiEncoding) pour les caractères spéciaux > 0x7F
@@ -73,7 +84,6 @@ function toPdfWinAnsiLiteral(input: string): string {
     } else if (WIN_ANSI_EXTENDED_MAP[code] !== undefined) {
       byte = WIN_ANSI_EXTENDED_MAP[code];
     } else {
-      // Fallback sans accent si caractère emoji ou hors plage WinAnsi
       const decomp = cleaned[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       if (decomp && decomp.charCodeAt(0) >= 0x20 && decomp.charCodeAt(0) <= 0x7e) {
         byte = decomp.charCodeAt(0);
@@ -131,7 +141,6 @@ function wrapTextLines(text: string, maxWidth: number, fontSize: number, bold = 
   let currentLine = '';
 
   for (const word of words) {
-    // Si un mot isolé est lui-même plus large que la colonne, le tronquer proprement
     if (measureHelveticaWidth(word, fontSize, bold) > maxWidth) {
       if (currentLine) {
         lines.push(currentLine);
@@ -163,7 +172,7 @@ function wrapTextLines(text: string, maxWidth: number, fontSize: number, bold = 
   return lines.length > 0 ? lines : ['—'];
 }
 
-function formatDurationMinutes(mins: number): string {
+export function formatDurationMinutes(mins: number): string {
   const m = Math.max(0, Math.round(mins || 0));
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
@@ -171,12 +180,102 @@ function formatDurationMinutes(mins: number): string {
   return rem > 0 ? `${h}h${String(rem).padStart(2, '0')} (${m}m)` : `${h}h (${m}m)`;
 }
 
-function formatTotalHours(mins: number): string {
+export function formatTotalHours(mins: number): string {
   const m = Math.max(0, Math.round(mins || 0));
   const h = Math.floor(m / 60);
   const rem = m % 60;
   if (h === 0) return `${rem} min`;
   return rem > 0 ? `${h}h ${String(rem).padStart(2, '0')}min` : `${h}h`;
+}
+
+function parseIsoDateLocal(iso: string): Date {
+  const [y, m, d] = (iso || '').split('-').map(Number);
+  return new Date(y || 2026, (m || 1) - 1, d || 1);
+}
+
+const MONTHS_SHORT_FR = ['jan', 'fév', 'mar', 'avr', 'mai', 'juin', 'juil', 'août', 'sep', 'oct', 'nov', 'déc'];
+
+export function formatShortFrDate(iso: string): string {
+  if (!iso) return '—';
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return iso;
+  const [y, m, d] = parts;
+  return `${d} ${MONTHS_SHORT_FR[m - 1] || ''} ${y}`;
+}
+
+/**
+ * Calcule le nombre de semaines sur la plage [startDate, endDate] (au minimum 1 semaine)
+ * ainsi que la synthèse par activité (durée totale sur la plage + durée moyenne par semaine).
+ */
+export function computeActivityBreakdownForRange(
+  sessions: PlayerPdfSessionRow[],
+  startDateIso?: string,
+  endDateIso?: string
+): {
+  effectiveStartIso: string;
+  effectiveEndIso: string;
+  numWeeks: number;
+  numDays: number;
+  totalMinutes: number;
+  weeklyAvgTotalMinutes: number;
+  rows: ActivityBreakdownRow[];
+} {
+  const sortedDates = sessions
+    .map(s => s.date)
+    .filter(Boolean)
+    .sort();
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const effectiveStartIso = startDateIso || sortedDates[0] || todayIso;
+  const effectiveEndIso = endDateIso || sortedDates[sortedDates.length - 1] || todayIso;
+
+  const startDt = parseIsoDateLocal(effectiveStartIso);
+  const endDt = parseIsoDateLocal(effectiveEndIso);
+  const diffMs = Math.max(0, endDt.getTime() - startDt.getTime());
+  const numDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1);
+  // Nombre de semaines sur la plage (minimum 1 semaine pour éviter d'extrapoler artificiellement sur < 7 jours)
+  const numWeeks = Math.max(1, numDays / 7);
+
+  const byAct = new Map<string, { activity: string; count: number; totalMinutes: number }>();
+  let totalMinutes = 0;
+
+  for (const s of sessions) {
+    const cleanAct = (s.activity || 'Séance').replace(/^\u200B/, '').trim() || 'Séance';
+    const key = cleanAct.toLowerCase();
+    const dur = Math.max(0, Number(s.duration) || 0);
+    totalMinutes += dur;
+
+    const existing = byAct.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.totalMinutes += dur;
+    } else {
+      byAct.set(key, {
+        activity: cleanAct,
+        count: 1,
+        totalMinutes: dur
+      });
+    }
+  }
+
+  const rows: ActivityBreakdownRow[] = Array.from(byAct.values())
+    .sort((a, b) => b.totalMinutes - a.totalMinutes || b.count - a.count)
+    .map(item => ({
+      activity: item.activity,
+      count: item.count,
+      totalMinutes: item.totalMinutes,
+      weeklyAvgMinutes: Math.round(item.totalMinutes / numWeeks)
+    }));
+
+  return {
+    effectiveStartIso,
+    effectiveEndIso,
+    numWeeks,
+    numDays,
+    totalMinutes,
+    weeklyAvgTotalMinutes: Math.round(totalMinutes / numWeeks),
+    rows
+  };
 }
 
 function getIntensityRgb(val: number): { bg: [number, number, number]; text: [number, number, number] } {
@@ -193,7 +292,10 @@ function getIntensityRgb(val: number): { bg: [number, number, number]; text: [nu
 }
 
 /**
- * Construit les octets d'un fichier PDF A4 contenant le récapitulatif et le tableau complet des séances du joueur.
+ * Construit les octets d'un fichier PDF A4 contenant :
+ * 1) Le bandeau d'en-tête + cartes KPI (sans intensité moyenne)
+ * 2) Le tableau de répartition par activité (durée totale sur la plage + durée moyenne par semaine)
+ * 3) Le tableau complet des séances sur la plage
  */
 export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfOptions): Uint8Array {
   const PAGE_W = 595.28; // A4 Portrait largeur en pt
@@ -201,7 +303,7 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
   const MARGIN_X = 32;
   const CONTENT_W = PAGE_W - MARGIN_X * 2; // 531.28 pt
 
-  // Colonnes du tableau : Date (86) | Activité (104) | Durée (68) | Intensité (52) | Commentaire (221.28)
+  // Colonnes du tableau des séances : Date (86) | Activité (104) | Durée (68) | Intensité (52) | Commentaire (221.28)
   const COL_DATE_W = 86;
   const COL_ACT_W = 104;
   const COL_DUR_W = 68;
@@ -216,15 +318,33 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
     MARGIN_X + COL_DATE_W + COL_ACT_W + COL_DUR_W + COL_INT_W
   ];
 
-  const sessions = [...options.sessions].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const totalSessions = sessions.length;
-  const totalMinutes = sessions.reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
-  const clubSessionsCount = sessions.filter(s => s.scope === 'club').length;
+  // Colonnes du tableau de synthèse par activité : Activité (205) | Séances (76) | Durée sur la plage (125) | Moyenne / semaine (125.28)
+  const ACT_COL_W = [205, 76, 125, CONTENT_W - (205 + 76 + 125)];
+  const ACT_COL_X = [
+    MARGIN_X,
+    MARGIN_X + ACT_COL_W[0],
+    MARGIN_X + ACT_COL_W[0] + ACT_COL_W[1],
+    MARGIN_X + ACT_COL_W[0] + ACT_COL_W[1] + ACT_COL_W[2]
+  ];
+
+  // Filtrer les séances selon la plage [startDate, endDate] si fournie
+  const filteredSessions = options.sessions
+    .filter(s => {
+      if (options.startDate && s.date < options.startDate) return false;
+      if (options.endDate && s.date > options.endDate) return false;
+      return true;
+    })
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const totalSessions = filteredSessions.length;
+  const clubSessionsCount = filteredSessions.filter(s => s.scope === 'club').length;
   const persoSessionsCount = totalSessions - clubSessionsCount;
-  const avgIntensity =
-    totalSessions > 0
-      ? (sessions.reduce((acc, s) => acc + (Number(s.intensity ?? 7) || 0), 0) / totalSessions).toFixed(1)
-      : '—';
+
+  const breakdown = computeActivityBreakdownForRange(
+    filteredSessions,
+    options.startDate,
+    options.endDate
+  );
 
   const fullName = `${options.playerFirstName || ''} ${options.playerLastName || ''}`.trim();
   const now = new Date();
@@ -234,10 +354,14 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
     year: 'numeric'
   });
 
-  // Commandes graphiques par page
+  const weeksFormatted =
+    Math.abs(breakdown.numWeeks - Math.round(breakdown.numWeeks)) < 0.1
+      ? `${Math.round(breakdown.numWeeks)} sem.`
+      : `${breakdown.numWeeks.toFixed(1).replace('.', ',')} sem.`;
+
   const pagesOps: string[][] = [];
   let currentOps: string[] = [];
-  let cursorY = 32; // distance depuis le haut de la page
+  let cursorY = 32;
 
   const yPdf = (topY: number) => Number((PAGE_H - topY).toFixed(2));
   const f = (n: number) => Number(n.toFixed(2));
@@ -298,122 +422,185 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
     );
   };
 
-  const drawTableHeader = (topY: number): number => {
-    const headerH = 24;
+  const drawSessionsTableHeader = (topY: number): number => {
+    const headerH = 22;
     drawRectFill(MARGIN_X, topY, CONTENT_W, headerH, [0.12, 0.16, 0.23]); // #1e293b
-    drawText('DATE', COL_X[0] + 6, topY + 15.5, 8.5, [0.97, 0.98, 0.99], true);
-    drawText('ACTIVITÉ', COL_X[1] + 6, topY + 15.5, 8.5, [0.97, 0.98, 0.99], true);
-    drawText('DURÉE', COL_X[2] + 6, topY + 15.5, 8.5, [0.97, 0.98, 0.99], true);
-    drawText('INTENSITÉ', COL_X[3] + 4, topY + 15.5, 8.5, [0.97, 0.98, 0.99], true);
-    drawText('COMMENTAIRE / DÉTAILS DE LA SÉANCE', COL_X[4] + 6, topY + 15.5, 8.5, [0.97, 0.98, 0.99], true);
+    drawText('DATE', COL_X[0] + 6, topY + 14.5, 8.2, [0.97, 0.98, 0.99], true);
+    drawText('ACTIVITÉ', COL_X[1] + 6, topY + 14.5, 8.2, [0.97, 0.98, 0.99], true);
+    drawText('DURÉE', COL_X[2] + 6, topY + 14.5, 8.2, [0.97, 0.98, 0.99], true);
+    drawText('INTENSITÉ', COL_X[3] + 4, topY + 14.5, 8.2, [0.97, 0.98, 0.99], true);
+    drawText('COMMENTAIRE / DÉTAILS DE LA SÉANCE', COL_X[4] + 6, topY + 14.5, 8.2, [0.97, 0.98, 0.99], true);
     return topY + headerH;
   };
 
-  const startFirstPage = () => {
-    currentOps = [];
-    // Bandeau supérieur sombre élégant
-    drawRectFill(MARGIN_X, 28, CONTENT_W, 58, [0.06, 0.09, 0.16]); // #0f172a
-    drawText(`CARNET D'ENTRAÎNEMENT — ${fullName.toUpperCase()}`, MARGIN_X + 14, 52, 14, [0.98, 0.98, 1.0], true);
-    const subParts: string[] = [];
-    if (options.teamName) subParts.push(`Équipe : ${options.teamName}`);
-    subParts.push(`Exporté le ${exportDateStr}`);
-    drawText(subParts.join('  •  '), MARGIN_X + 14, 72, 9.5, [0.58, 0.64, 0.72], false);
-
-    // 4 cartes de synthèse KPI sous le bandeau
-    const kpiTop = 96;
-    const kpiH = 44;
-    const gap = 8;
-    const cardW = (CONTENT_W - gap * 3) / 4;
-
-    const kpis = [
-      { label: 'TOTAL SÉANCES', value: `${totalSessions}`, sub: `${persoSessionsCount} hors club • ${clubSessionsCount} club` },
-      { label: 'TEMPS DE SPORT TOTAL', value: formatTotalHours(totalMinutes), sub: `${totalMinutes} minutes cumulées` },
-      { label: 'INTENSITÉ MOYENNE', value: `${avgIntensity} / 10`, sub: 'Ressenti moyen (RPE)' },
-      {
-        label: 'PÉRIODE COUVERTE',
-        value: sessions.length > 0 ? `${sessions[sessions.length - 1].formattedDate}` : '—',
-        sub: sessions.length > 0 ? `au ${sessions[0].formattedDate}` : 'Aucune séance'
-      }
-    ];
-
-    kpis.forEach((kpi, idx) => {
-      const cx = MARGIN_X + idx * (cardW + gap);
-      drawRectFill(cx, kpiTop, cardW, kpiH, [0.95, 0.96, 0.98]);
-      drawRectStroke(cx, kpiTop, cardW, kpiH, [0.82, 0.86, 0.91], 0.6);
-      drawText(kpi.label, cx + 8, kpiTop + 13, 7, [0.39, 0.45, 0.55], true);
-      drawText(kpi.value, cx + 8, kpiTop + 27, 10.5, [0.06, 0.09, 0.16], true);
-      drawText(kpi.sub, cx + 8, kpiTop + 38, 7, [0.45, 0.51, 0.6], false);
-    });
-
-    cursorY = drawTableHeader(150);
-  };
-
-  const startContinuationPage = () => {
+  const startContinuationPage = (withSessionsHeader = true) => {
     pagesOps.push(currentOps);
     currentOps = [];
     drawText(
-      `Carnet d'entraînement — ${fullName}${options.teamName ? ` (${options.teamName})` : ''}`,
+      `Carnet d'entraînement — ${fullName}${options.teamName ? ` (${options.teamName})` : ''}  •  ${formatShortFrDate(breakdown.effectiveStartIso)} au ${formatShortFrDate(breakdown.effectiveEndIso)}`,
       MARGIN_X,
-      36,
-      9.5,
+      34,
+      9,
       [0.39, 0.45, 0.55],
       true
     );
-    cursorY = drawTableHeader(46);
+    cursorY = withSessionsHeader ? drawSessionsTableHeader(44) : 44;
   };
 
-  startFirstPage();
+  // --- PAGE 1 : EN-TÊTE + CARTES KPI + SYNTHÈSE PAR ACTIVITÉ ---
+  currentOps = [];
+  drawRectFill(MARGIN_X, 26, CONTENT_W, 54, [0.06, 0.09, 0.16]); // #0f172a
+  drawText(`CARNET D'ENTRAÎNEMENT — ${fullName.toUpperCase()}`, MARGIN_X + 14, 48, 13.5, [0.98, 0.98, 1.0], true);
+  const subParts: string[] = [];
+  if (options.teamName) subParts.push(`Équipe : ${options.teamName}`);
+  subParts.push(`Période : du ${formatShortFrDate(breakdown.effectiveStartIso)} au ${formatShortFrDate(breakdown.effectiveEndIso)} (${weeksFormatted})`);
+  subParts.push(`Extrait le ${exportDateStr}`);
+  drawText(subParts.join('  •  '), MARGIN_X + 14, 67, 8.5, [0.64, 0.7, 0.78], false);
 
-  if (sessions.length === 0) {
-    drawRectFill(MARGIN_X, cursorY, CONTENT_W, 40, [0.98, 0.98, 0.99]);
-    drawRectStroke(MARGIN_X, cursorY, CONTENT_W, 40, [0.85, 0.88, 0.92], 0.5);
-    drawText('Aucune séance passée enregistrée pour ce joueur.', MARGIN_X + 14, cursorY + 24, 9.5, [0.45, 0.5, 0.58], false);
-    cursorY += 40;
+  // 3 cartes de synthèse globale (sans intensité moyenne)
+  const kpiTop = 88;
+  const kpiH = 42;
+  const gap = 8;
+  const cardW = (CONTENT_W - gap * 2) / 3;
+
+  const kpis = [
+    {
+      label: 'PÉRIODE SÉLECTIONNÉE',
+      value: `${formatShortFrDate(breakdown.effectiveStartIso)} -> ${formatShortFrDate(breakdown.effectiveEndIso)}`,
+      sub: `${breakdown.numDays} jour(s) • ${weeksFormatted}`
+    },
+    {
+      label: 'TEMPS DE SPORT TOTAL',
+      value: formatTotalHours(breakdown.totalMinutes),
+      sub: `Sur ${totalSessions} séance(s) (${persoSessionsCount} hors club, ${clubSessionsCount} club)`
+    },
+    {
+      label: 'MOYENNE HEBDOMADAIRE GLOBALE',
+      value: `${formatTotalHours(breakdown.weeklyAvgTotalMinutes)} / sem`,
+      sub: 'Toutes activités confondues sur la plage'
+    }
+  ];
+
+  kpis.forEach((kpi, idx) => {
+    const cx = MARGIN_X + idx * (cardW + gap);
+    drawRectFill(cx, kpiTop, cardW, kpiH, [0.95, 0.96, 0.98]);
+    drawRectStroke(cx, kpiTop, cardW, kpiH, [0.82, 0.86, 0.91], 0.6);
+    drawText(kpi.label, cx + 8, kpiTop + 12, 6.8, [0.39, 0.45, 0.55], true);
+    drawText(kpi.value, cx + 8, kpiTop + 26, 9.8, [0.06, 0.09, 0.16], true);
+    drawText(kpi.sub, cx + 8, kpiTop + 37, 6.8, [0.45, 0.51, 0.6], false);
+  });
+
+  cursorY = kpiTop + kpiH + 12;
+
+  // --- TABLEAU DE SYNTHÈSE PAR ACTIVITÉ (Durée sur la plage + Durée moyenne / semaine) ---
+  if (breakdown.rows.length > 0) {
+    drawText('RÉPARTITION DU TEMPS DE SPORT PAR ACTIVITÉ', MARGIN_X, cursorY + 9, 8.8, [0.12, 0.16, 0.23], true);
+    cursorY += 14;
+
+    const actHeaderH = 20;
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, actHeaderH, [0.18, 0.25, 0.36]);
+    drawText('ACTIVITÉ', ACT_COL_X[0] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    drawText('NB SÉANCES', ACT_COL_X[1] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    drawText('DURÉE SUR LA PLAGE', ACT_COL_X[2] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    drawText('MOYENNE / SEMAINE', ACT_COL_X[3] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    cursorY += actHeaderH;
+
+    breakdown.rows.forEach((actRow, idx) => {
+      const rH = 19;
+      if (cursorY + rH > PAGE_H - 55) {
+        startContinuationPage(false);
+      }
+      const isEven = idx % 2 === 0;
+      drawRectFill(MARGIN_X, cursorY, CONTENT_W, rH, isEven ? [0.99, 0.99, 1.0] : [0.95, 0.97, 0.99]);
+      drawRectStroke(MARGIN_X, cursorY, CONTENT_W, rH, [0.84, 0.87, 0.92], 0.4);
+      for (let c = 1; c < ACT_COL_X.length; c++) {
+        drawLine(ACT_COL_X[c], cursorY, ACT_COL_X[c], cursorY + rH, [0.87, 0.9, 0.94], 0.4);
+      }
+
+      const by = cursorY + 13;
+      drawText(actRow.activity, ACT_COL_X[0] + 8, by, 8.4, [0.06, 0.09, 0.16], true);
+      drawText(`${actRow.count}`, ACT_COL_X[1] + 8, by, 8.4, [0.25, 0.3, 0.38], false);
+      drawText(formatDurationMinutes(actRow.totalMinutes), ACT_COL_X[2] + 8, by, 8.4, [0.15, 0.35, 0.68], true);
+      drawText(`${formatDurationMinutes(actRow.weeklyAvgMinutes)} / sem`, ACT_COL_X[3] + 8, by, 8.4, [0.05, 0.46, 0.32], true);
+
+      cursorY += rH;
+    });
+
+    // Ligne Total si plusieurs activités
+    if (breakdown.rows.length > 1) {
+      const totalH = 20;
+      drawRectFill(MARGIN_X, cursorY, CONTENT_W, totalH, [0.91, 0.94, 0.98]);
+      drawRectStroke(MARGIN_X, cursorY, CONTENT_W, totalH, [0.75, 0.81, 0.89], 0.5);
+      for (let c = 1; c < ACT_COL_X.length; c++) {
+        drawLine(ACT_COL_X[c], cursorY, ACT_COL_X[c], cursorY + totalH, [0.78, 0.83, 0.9], 0.4);
+      }
+      const by = cursorY + 13.5;
+      drawText('TOTAL TOUTES ACTIVITÉS', ACT_COL_X[0] + 8, by, 8.4, [0.06, 0.09, 0.16], true);
+      drawText(`${totalSessions}`, ACT_COL_X[1] + 8, by, 8.4, [0.06, 0.09, 0.16], true);
+      drawText(formatDurationMinutes(breakdown.totalMinutes), ACT_COL_X[2] + 8, by, 8.4, [0.06, 0.09, 0.16], true);
+      drawText(`${formatDurationMinutes(breakdown.weeklyAvgTotalMinutes)} / sem`, ACT_COL_X[3] + 8, by, 8.4, [0.04, 0.4, 0.28], true);
+      cursorY += totalH;
+    }
+
+    cursorY += 14;
+  }
+
+  // --- TABLEAU DÉTAILLÉ DES SÉANCES ---
+  if (cursorY + 55 > PAGE_H - 42) {
+    startContinuationPage(false);
+  }
+  drawText(`DÉTAIL DES SÉANCES (${totalSessions})`, MARGIN_X, cursorY + 9, 8.8, [0.12, 0.16, 0.23], true);
+  cursorY += 14;
+  cursorY = drawSessionsTableHeader(cursorY);
+
+  if (filteredSessions.length === 0) {
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, 38, [0.98, 0.98, 0.99]);
+    drawRectStroke(MARGIN_X, cursorY, CONTENT_W, 38, [0.85, 0.88, 0.92], 0.5);
+    drawText('Aucune séance enregistrée sur cette plage de dates.', MARGIN_X + 14, cursorY + 23, 9, [0.45, 0.5, 0.58], false);
+    cursorY += 38;
   } else {
-    sessions.forEach((session, idx) => {
-      const actLines = wrapTextLines(session.activity || 'Séance', COL_ACT_W - 12, 8.8, true);
-      const commentLines = wrapTextLines(session.comment || '—', COL_COM_W - 12, 8.5, false);
+    filteredSessions.forEach((session, idx) => {
+      const actLines = wrapTextLines(session.activity || 'Séance', COL_ACT_W - 12, 8.6, true);
+      const commentLines = wrapTextLines(session.comment || '—', COL_COM_W - 12, 8.3, false);
       const maxLines = Math.max(1, actLines.length, commentLines.length);
-      const lineSpacing = 11.5;
-      const rowH = Math.max(24, maxLines * lineSpacing + 11);
+      const lineSpacing = 11.2;
+      const rowH = Math.max(23, maxLines * lineSpacing + 10);
 
-      // Si la ligne dépasse le bas de la page (marge basse 42pt), créer une nouvelle page
       if (cursorY + rowH > PAGE_H - 42) {
-        startContinuationPage();
+        startContinuationPage(true);
       }
 
       const isEven = idx % 2 === 0;
       const rowBg: [number, number, number] = isEven ? [1.0, 1.0, 1.0] : [0.965, 0.973, 0.985];
       drawRectFill(MARGIN_X, cursorY, CONTENT_W, rowH, rowBg);
 
-      // Bordures verticales et horizontales de la ligne
       drawRectStroke(MARGIN_X, cursorY, CONTENT_W, rowH, [0.84, 0.87, 0.92], 0.45);
       for (let c = 1; c < COL_X.length; c++) {
         drawLine(COL_X[c], cursorY, COL_X[c], cursorY + rowH, [0.87, 0.9, 0.94], 0.4);
       }
 
-      const firstBaseline = cursorY + 14.5;
+      const firstBaseline = cursorY + 14;
 
       // 1. Date
-      drawText(session.formattedDate || session.date, COL_X[0] + 6, firstBaseline, 8.5, [0.15, 0.2, 0.28], true);
+      drawText(session.formattedDate || session.date, COL_X[0] + 6, firstBaseline, 8.3, [0.15, 0.2, 0.28], true);
 
       // 2. Activité
       actLines.forEach((line, lIdx) => {
-        drawText(line, COL_X[1] + 6, firstBaseline + lIdx * lineSpacing, 8.8, [0.06, 0.09, 0.16], true);
+        drawText(line, COL_X[1] + 6, firstBaseline + lIdx * lineSpacing, 8.6, [0.06, 0.09, 0.16], true);
       });
 
       // 3. Durée
-      drawText(formatDurationMinutes(session.duration), COL_X[2] + 6, firstBaseline, 8.5, [0.15, 0.35, 0.68], true);
+      drawText(formatDurationMinutes(session.duration), COL_X[2] + 6, firstBaseline, 8.3, [0.15, 0.35, 0.68], true);
 
-      // 4. Intensité (badge coloré)
+      // 4. Intensité
       const intVal = session.intensity !== undefined ? session.intensity : 7;
       const intColors = getIntensityRgb(intVal);
       const badgeW = 36;
       const badgeH = 14;
       const badgeX = COL_X[3] + (COL_INT_W - badgeW) / 2;
-      const badgeY = cursorY + 5;
+      const badgeY = cursorY + 4.5;
       drawRectFill(badgeX, badgeY, badgeW, badgeH, intColors.bg);
-      drawText(`${intVal}/10`, badgeX + 7, badgeY + 10.2, 8.2, intColors.text, true);
+      drawText(`${intVal}/10`, badgeX + 7, badgeY + 10, 8, intColors.text, true);
 
       // 5. Commentaire
       const isPlaceholder = !session.comment || !session.comment.trim();
@@ -422,7 +609,7 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
           line,
           COL_X[4] + 6,
           firstBaseline + lIdx * lineSpacing,
-          8.5,
+          8.3,
           isPlaceholder ? [0.62, 0.66, 0.72] : [0.2, 0.25, 0.33],
           false
         );
@@ -434,29 +621,23 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
 
   pagesOps.push(currentOps);
 
-  // Ajouter le pied de page avec la numérotation "Page X / N" sur chaque page
+  // Pied de page sur chaque page
   const totalPages = pagesOps.length;
   pagesOps.forEach((ops, pageIdx) => {
     currentOps = ops;
     drawLine(MARGIN_X, PAGE_H - 30, PAGE_W - MARGIN_X, PAGE_H - 30, [0.84, 0.87, 0.92], 0.5);
     drawText(
-      `Presence App — Carnet d'entraînement de ${fullName}`,
+      `Presence App — Carnet de ${fullName} (${formatShortFrDate(breakdown.effectiveStartIso)} au ${formatShortFrDate(breakdown.effectiveEndIso)})`,
       MARGIN_X,
       PAGE_H - 18,
-      7.8,
+      7.6,
       [0.5, 0.55, 0.62],
       false
     );
     const pageLabel = `Page ${pageIdx + 1} / ${totalPages}`;
-    drawText(pageLabel, PAGE_W - MARGIN_X - 48, PAGE_H - 18, 7.8, [0.5, 0.55, 0.62], true);
+    drawText(pageLabel, PAGE_W - MARGIN_X - 48, PAGE_H - 18, 7.6, [0.5, 0.55, 0.62], true);
   });
 
-  // Assemblage du document PDF 1.4 binaire
-  // Objet 1 : Catalog
-  // Objet 2 : Pages
-  // Objet 3 : Font Helvetica (/F1)
-  // Objet 4 : Font Helvetica-Bold (/F2)
-  // Puis pour chaque page i : Objet Page (5 + i*2) et Objet Content Stream (6 + i*2)
   const objects: string[] = [];
   const pageObjNums: number[] = [];
 
@@ -498,7 +679,6 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
 
   pdfStr += `trailer\n<< /Size ${maxObjNum + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
 
-  // Conversion directe 1-caractère = 1-octet pour préserver les offsets exacts
   const bytes = new Uint8Array(pdfStr.length);
   for (let i = 0; i < pdfStr.length; i++) {
     bytes[i] = pdfStr.charCodeAt(i) & 0xff;
@@ -521,8 +701,11 @@ export function downloadPlayerNotebookPdf(options: ExportPlayerNotebookPdfOption
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-  const today = new Date().toISOString().slice(0, 10);
-  const filename = `Carnet_Entrainement_${safeName || 'Joueur'}_${today}.pdf`;
+  const rangeSuffix =
+    options.startDate && options.endDate
+      ? `${options.startDate}_au_${options.endDate}`
+      : new Date().toISOString().slice(0, 10);
+  const filename = `Carnet_${safeName || 'Joueur'}_${rangeSuffix}.pdf`;
 
   const link = document.createElement('a');
   link.href = url;

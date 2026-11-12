@@ -5,7 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, Calendar, FileDown } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
 import { parseComment } from '../utils/commentUtils';
-import { downloadPlayerNotebookPdf } from '../utils/pdfExport';
+import type { PlayerPdfSessionRow } from '../utils/pdfExport';
+import { PlayerPdfExportModal } from '../components/PlayerPdfExportModal';
 import { formatNotebookDate } from '../components/TeamPrismNotebookModal';
 import { PositionBufferManager } from '../components/PositionBufferManager';
 import type { PlayerData } from '../types';
@@ -46,6 +47,12 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
   const [previousSortOrder, setPreviousSortOrder] = useState<'alpha' | 'attendance' | 'sportTime' | 'personalTime' | 'bonnet' | 'team'>('alpha');
   const [swappingPlayerId, setSwappingPlayerId] = useState<string | null>(null);
   const [generatingTokenForPlayerId, setGeneratingTokenForPlayerId] = useState<string | null>(null);
+  const [pdfModalData, setPdfModalData] = useState<{
+    playerFirstName: string;
+    playerLastName?: string;
+    teamName?: string;
+    sessions: PlayerPdfSessionRow[];
+  } | null>(null);
 
   const formatPhoneForWhatsApp = (phone: string): string => {
     let cleaned = (phone || '').replace(/[^0-9+]/g, '');
@@ -705,7 +712,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                       };
                     });
 
-                  downloadPlayerNotebookPdf({
+                  setPdfModalData({
                     playerFirstName: activePlayer.firstName,
                     playerLastName: activePlayer.lastName,
                     teamName: activePlayer.teams?.join(', '),
@@ -1805,6 +1812,16 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
             </form>
           </div>
         </div>
+      )}
+
+      {pdfModalData && (
+        <PlayerPdfExportModal
+          playerFirstName={pdfModalData.playerFirstName}
+          playerLastName={pdfModalData.playerLastName}
+          teamName={pdfModalData.teamName}
+          sessions={pdfModalData.sessions}
+          onClose={() => setPdfModalData(null)}
+        />
       )}
     </div>
   );

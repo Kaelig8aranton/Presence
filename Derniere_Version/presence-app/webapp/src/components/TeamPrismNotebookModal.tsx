@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import type { TeamData, EventData } from '../types';
 import { isPastEvent, getEventTotalMinutes, getDurationMinutes } from '../utils/dateUtils';
 import { parseComment } from '../utils/commentUtils';
-import { downloadPlayerNotebookPdf } from '../utils/pdfExport';
+import { PlayerPdfExportModal } from './PlayerPdfExportModal';
 import {
   Plus,
   X,
@@ -228,6 +228,7 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
   } | null>(null);
   const [copiedPromptFeedback, setCopiedPromptFeedback] = useState(false);
   const [copiedCurlFeedback, setCopiedCurlFeedback] = useState(false);
+  const [pdfExportMember, setPdfExportMember] = useState<{ id: string; firstName: string; lastName: string } | null>(null);
 
   // Drag & Drop (appui long) sur les colonnes/faces
   const [draggingPlayerId, setDraggingPlayerId] = useState<string | null>(null);
@@ -1101,26 +1102,12 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     }
   };
 
-  // Extraction PDF du carnet d'entraînement d'un joueur
+  // Ouverture de la modale de choix de période pour l'extraction PDF d'un joueur
   const handleExportPlayerPdf = useCallback(
     (member: { id: string; firstName: string; lastName: string }) => {
-      const playerSessions = sessionsByPlayer[member.id] || [];
-      downloadPlayerNotebookPdf({
-        playerFirstName: member.firstName,
-        playerLastName: member.lastName,
-        teamName: team.name,
-        sessions: playerSessions.map(s => ({
-          date: s.date,
-          formattedDate: formatNotebookDate(s.date),
-          activity: s.activity,
-          duration: s.duration,
-          intensity: s.intensity,
-          comment: s.comment,
-          scope: s.scope
-        }))
-      });
+      setPdfExportMember(member);
     },
-    [sessionsByPlayer, team.name]
+    []
   );
 
   // --- FONCTIONS D'IMPORT IA / BULK ---
@@ -3061,6 +3048,25 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             </div>
           </div>
         </div>
+      )}
+
+      {/* MODALE DE CHOIX DE LA PLAGE DE TEMPS POUR L'EXPORT PDF D'UN JOUEUR */}
+      {pdfExportMember && (
+        <PlayerPdfExportModal
+          playerFirstName={pdfExportMember.firstName}
+          playerLastName={pdfExportMember.lastName}
+          teamName={team.name}
+          sessions={(sessionsByPlayer[pdfExportMember.id] || []).map(s => ({
+            date: s.date,
+            formattedDate: formatNotebookDate(s.date),
+            activity: s.activity,
+            duration: s.duration,
+            intensity: s.intensity,
+            comment: s.comment,
+            scope: s.scope
+          }))}
+          onClose={() => setPdfExportMember(null)}
+        />
       )}
     </div>
   );
