@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ArrowLeft, Calendar, FileDown } from 'lucide-react';
+import { Plus, ArrowLeft, Calendar, FileDown, Search, X } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
 import { parseComment } from '../utils/commentUtils';
 import type { PlayerPdfSessionRow } from '../utils/pdfExport';
@@ -25,6 +25,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
 
   // États de vue
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [playerSearchQuery, setPlayerSearchQuery] = useState('');
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [range, setRange] = useState<'week' | 'month' | 'season'>('week');
@@ -391,6 +392,27 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
     }
     return 0;
   });
+
+  const normalizedPlayerQuery = playerSearchQuery
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const matchesPlayerSearch = (p: PlayerData): boolean => {
+    if (!normalizedPlayerQuery) return true;
+    const teamNames = data.teams
+      .filter(t => t.players?.includes(p.id) || t.coaches?.includes(p.id))
+      .map(t => t.name)
+      .join(' ');
+    const haystack = `${p.firstName || ''} ${p.lastName || ''} ${shortNamesMap[p.id] || ''} ${p.bonnet ? `#${p.bonnet} ${p.bonnet}` : ''} ${teamNames}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return haystack.includes(normalizedPlayerQuery);
+  };
+
+  const filteredSortedPlayers = sortedPlayers.filter(matchesPlayerSearch);
 
   // Si un joueur est sélectionné, on calcule ses stats
   const activePlayer = data.players.find(p => p.id === selectedPlayerId);
@@ -1251,9 +1273,67 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
       ) : (
         // --- VUE LISTE ---
         <>
+          {/* Barre de recherche dans la liste des joueurs */}
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginBottom: '12px' }}>
+            <Search
+              size={16}
+              style={{
+                position: 'absolute',
+                left: '12px',
+                color: 'var(--text-secondary)',
+                pointerEvents: 'none'
+              }}
+            />
+            <input
+              type="text"
+              value={playerSearchQuery}
+              onChange={e => setPlayerSearchQuery(e.target.value)}
+              placeholder="Rechercher un joueur (prénom, nom, bonnet, équipe)..."
+              style={{
+                width: '100%',
+                padding: '9px 36px 9px 36px',
+                borderRadius: '8px',
+                border: '1px solid var(--surface-border)',
+                background: 'var(--input-bg)',
+                color: 'var(--input-color)',
+                fontSize: '0.88rem',
+                marginBottom: 0
+              }}
+            />
+            {playerSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setPlayerSearchQuery('')}
+                title="Effacer la recherche"
+                style={{
+                  position: 'absolute',
+                  right: '8px',
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  margin: 0
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
             <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-              Total : <b>{sortedPlayers.length}</b> joueur{sortedPlayers.length > 1 ? 's' : ''}
+              {normalizedPlayerQuery ? (
+                <>
+                  <b>{filteredSortedPlayers.length}</b> / {sortedPlayers.length} joueur{sortedPlayers.length > 1 ? 's' : ''}
+                </>
+              ) : (
+                <>
+                  Total : <b>{sortedPlayers.length}</b> joueur{sortedPlayers.length > 1 ? 's' : ''}
+                </>
+              )}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <label htmlFor="list-player-sort" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>Trier par :</label>
@@ -1321,7 +1401,8 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
           {sortOrder === 'team' ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px', marginBottom: '24px' }}>
               {data.teams.map(team => {
-                const playersInTeam = data.players.filter(p => team.players?.includes(p.id));
+                const playersInTeam = data.players.filter(p => team.players?.includes(p.id) && matchesPlayerSearch(p));
+                if (normalizedPlayerQuery && playersInTeam.length === 0) return null;
                 return (
                   <div 
                     key={team.id_equipe} 
@@ -1379,7 +1460,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
               })}
               {/* Box for players without any team */}
               {(() => {
-                const unassignedPlayers = data.players.filter(p => !p.teams || p.teams.length === 0);
+                const unassignedPlayers = data.players.filter(p => (!p.teams || p.teams.length === 0) && matchesPlayerSearch(p));
                 if (unassignedPlayers.length === 0) return null;
                 return (
                   <div 
@@ -1443,8 +1524,12 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
             <div className="checkbox-list" style={{ marginBottom: '24px' }}>
               {sortedPlayers.length === 0 ? (
                 <p className="text-center text-secondary" style={{ padding: '20px' }}>Aucun joueur enregistré.</p>
+              ) : filteredSortedPlayers.length === 0 ? (
+                <p className="text-center text-secondary" style={{ padding: '20px' }}>
+                  Aucun joueur ne correspond à « {playerSearchQuery} ».
+                </p>
               ) : (
-                sortedPlayers.map(player => (
+                filteredSortedPlayers.map(player => (
                   <div 
                     key={player.id} 
                     className="checkbox-row justify-between items-center" 

@@ -104,6 +104,8 @@ export const Login: React.FC = () => {
           <input
             type="text"
             id="login-username"
+            name="username"
+            autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="ex: Hockeyeure/se"
@@ -121,6 +123,8 @@ export const Login: React.FC = () => {
             <input
               type={showPassword ? 'text' : 'password'}
               id="login-password"
+              name="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"

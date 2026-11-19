@@ -10,7 +10,7 @@ import {
   Shield, History, Users, LogOut, KeyRound, Brain,
   ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
   Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity,
-  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe
+  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe, Search
 } from 'lucide-react';
 import { useLanguage, LANGUAGE_OPTIONS, type AppLanguage } from '../context/LanguageContext';
 import { ServerTrafficSection } from '../components/ServerTrafficSection';
@@ -486,7 +486,8 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
     });
   }, [data.players, shortNamesMap]);
 
-  // Comptes utilisateurs triés par ordre alphabétique
+  // Comptes utilisateurs triés par ordre alphabétique + recherche
+  const [userSearchQuery, setUserSearchQuery] = useState('');
   const sortedUsersList = useMemo(() => {
     return [...usersList].sort((a, b) => {
       const nameA = (a.username || a.first_name || '').toLowerCase();
@@ -494,6 +495,26 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
       return nameA.localeCompare(nameB, 'fr', { sensitivity: 'base' });
     });
   }, [usersList]);
+
+  const filteredUsersList = useMemo(() => {
+    const q = userSearchQuery
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (!q) return sortedUsersList;
+    return sortedUsersList.filter((u: any) => {
+      const linkedName = u.player_id
+        ? shortNamesMap[u.player_id] || `${u.first_name || ''} ${u.last_name || ''}`
+        : `${u.first_name || ''} ${u.last_name || ''}`;
+      const roleStr = u.role === 'admin' ? 'admin administrateur' : 'joueur player';
+      const haystack = `${u.username || ''} ${linkedName} ${u.first_name || ''} ${u.last_name || ''} ${roleStr}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return haystack.includes(q);
+    });
+  }, [sortedUsersList, userSearchQuery, shortNamesMap]);
 
   // Nombre de joueurs de la base sans compte utilisateur lié
   const unlinkedPlayersCount = useMemo(() => {
@@ -3864,12 +3885,72 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     </button>
                   </form>
 
+                  {/* Barre de recherche dans les comptes enregistrés */}
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginBottom: '12px' }}>
+                    <Search
+                      size={16}
+                      style={{
+                        position: 'absolute',
+                        left: '12px',
+                        color: 'var(--text-secondary)',
+                        pointerEvents: 'none'
+                      }}
+                    />
+                    <input
+                      type="text"
+                      value={userSearchQuery}
+                      onChange={e => setUserSearchQuery(e.target.value)}
+                      placeholder="Rechercher un compte (identifiant, joueur, rôle)..."
+                      style={{
+                        width: '100%',
+                        padding: '9px 36px 9px 36px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--surface-border)',
+                        background: 'var(--input-bg)',
+                        color: 'var(--input-color)',
+                        fontSize: '0.88rem',
+                        marginBottom: 0
+                      }}
+                    />
+                    {userSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setUserSearchQuery('')}
+                        title="Effacer la recherche"
+                        style={{
+                          position: 'absolute',
+                          right: '8px',
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-secondary)',
+                          cursor: 'pointer',
+                          padding: '4px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          margin: 0
+                        }}
+                      >
+                        <X size={16} />
+                      </button>
+                    )}
+                  </div>
+
+                  {userSearchQuery.trim() && (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                      {filteredUsersList.length} compte{filteredUsersList.length > 1 ? 's' : ''} trouvé{filteredUsersList.length > 1 ? 's' : ''} sur {sortedUsersList.length}
+                    </div>
+                  )}
+
                   {/* Liste de tous les utilisateurs (pleine hauteur, sans restriction) */}
                   <div className="checkbox-list" style={{ overflowY: 'visible', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     {sortedUsersList.length === 0 ? (
                       <p className="text-secondary" style={{ fontSize: '0.85rem', padding: '8px' }}>Chargement des utilisateurs...</p>
+                    ) : filteredUsersList.length === 0 ? (
+                      <p className="text-secondary" style={{ fontSize: '0.85rem', padding: '12px', textAlign: 'center' }}>
+                        Aucun compte ne correspond à « {userSearchQuery} ».
+                      </p>
                     ) : (
-                      sortedUsersList.map((u: any) => (
+                      filteredUsersList.map((u: any) => (
                         <div key={u.id} className="checkbox-row justify-between items-center" style={{ padding: '10px 14px' }}>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
