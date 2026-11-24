@@ -438,6 +438,7 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
   const [draggingPlayerId, setDraggingPlayerId] = useState<string | null>(null);
   const [dragOverPlayerId, setDragOverPlayerId] = useState<string | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const customDurationInputRef = useRef<HTMLInputElement | null>(null);
 
   // Liste des membres de l'équipe (joueurs + coachs sans doublon)
   const rawMemberIds = useMemo(() => {
@@ -955,7 +956,9 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
       const playerSessions = (sessionsByPlayer[playerId] || []).filter(s => s.rowId !== excludeRowId);
       const todayIso = getTodayIso();
 
-      const lastDateUsed = playerSessions.length > 0 ? playerSessions[0].date : null;
+      // Exclure les entraînements club pour calculer la dernière date utilisée dans le carnet perso
+      const personalSessions = playerSessions.filter(s => s.scope !== 'club');
+      const lastDateUsed = personalSessions.length > 0 ? personalSessions[0].date : null;
       const dateOptions = getDateRangeInclusive(todayIso, lastDateUsed);
 
       const freqMap = new Map<string, number>();
@@ -986,6 +989,28 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     [sessionsByPlayer]
   );
 
+  // Pré-remplir durée, intensité et commentaire à partir de la dernière séance ayant la même activité pour ce joueur
+  const applyLastSessionDefaultsForActivity = useCallback(
+    (playerId: string, activityName: string, recentDurations: number[], excludeRowId?: string) => {
+      const targetKey = activityName.trim().toLowerCase();
+      if (!targetKey) return false;
+      const playerSessions = (sessionsByPlayer[playerId] || []).filter(s => s.rowId !== excludeRowId);
+      const lastMatch = playerSessions.find(
+        s => (s.activity || '').replace(/^\u200B/, '').trim().toLowerCase() === targetKey
+      );
+      if (!lastMatch) return false;
+
+      if (lastMatch.duration > 0) {
+        setFormDuration(String(lastMatch.duration));
+        setFormDurationMode(recentDurations.includes(lastMatch.duration) ? 'select' : 'custom');
+      }
+      setFormIntensity(lastMatch.intensity !== undefined ? lastMatch.intensity : 7);
+      setFormComment(lastMatch.comment || '');
+      return true;
+    },
+    [sessionsByPlayer]
+  );
+
   // Ouvrir le formulaire d'ajout d'une séance (avec date optionnelle pré-sélectionnée)
   const handleStartAddEntry = (playerId: string, prefillDate?: string) => {
     const { dateOptions, sortedActivities, recentDurations } = getPlayerSuggestions(playerId);
@@ -997,26 +1022,30 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     }
     setFormDate(targetDate);
 
+    let appliedFromActivity = false;
     if (sortedActivities.length > 0) {
       setFormActivityMode('select');
       setFormActivity(sortedActivities[0]);
       setFormCustomActivity('');
+      appliedFromActivity = applyLastSessionDefaultsForActivity(playerId, sortedActivities[0], recentDurations);
     } else {
       setFormActivityMode('custom');
       setFormActivity('Autre');
       setFormCustomActivity('');
     }
 
-    if (recentDurations.length > 0) {
-      setFormDurationMode('select');
-      setFormDuration(String(recentDurations[0]));
-    } else {
-      setFormDurationMode('custom');
-      setFormDuration('60');
+    if (!appliedFromActivity) {
+      if (recentDurations.length > 0) {
+        setFormDurationMode('select');
+        setFormDuration(String(recentDurations[0]));
+      } else {
+        setFormDurationMode('custom');
+        setFormDuration('60');
+      }
+      setFormIntensity(7);
+      setFormComment('');
     }
 
-    setFormIntensity(7);
-    setFormComment('');
     setShowIntensitySliderFor(null);
     setViewingSession(null);
     setEditingTarget({ playerId, rowId: 'new' });
@@ -1634,8 +1663,12 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                     setFormActivityMode('custom');
                     setFormCustomActivity('');
                   } else {
+                    const selectedAct = e.target.value;
                     setFormActivityMode('select');
-                    setFormActivity(e.target.value);
+                    setFormActivity(selectedAct);
+                    if (isNew) {
+                      applyLastSessionDefaultsForActivity(playerId, selectedAct, recentDurations);
+                    }
                   }
                 }}
                 style={{
@@ -1700,6 +1733,10 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                 onChange={e => {
                   if (e.target.value === '__custom__') {
                     setFormDurationMode('custom');
+                    window.setTimeout(() => {
+                      customDurationInputRef.current?.focus();
+                      customDurationInputRef.current?.select();
+                    }, 0);
                   } else {
                     setFormDurationMode('select');
                     setFormDuration(e.target.value);
@@ -1727,11 +1764,14 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             {(formDurationMode === 'custom' || recentDurations.length === 0) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: recentDurations.length > 0 ? '4px' : 0 }}>
                 <input
+                  ref={customDurationInputRef}
                   type="number"
                   min={1}
                   max={999}
                   value={formDuration}
                   onChange={e => setFormDuration(e.target.value)}
+                  onFocus={e => e.currentTarget.select()}
+                  onClick={e => e.currentTarget.select()}
                   placeholder="min"
                   style={{
                     width: '100%',
@@ -1855,20 +1895,30 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
           >
             Commentaire
           </label>
-          <input
-            type="text"
+          <textarea
+            rows={2}
             placeholder="Sensations, détails de la séance, exercices..."
             value={formComment}
-            onChange={e => setFormComment(e.target.value)}
+            onChange={e => {
+              setFormComment(e.target.value);
+              e.currentTarget.style.height = 'auto';
+              e.currentTarget.style.height = `${Math.min(260, Math.max(54, e.currentTarget.scrollHeight))}px`;
+            }}
             style={{
               width: '100%',
-              padding: '6px 8px',
+              minHeight: '54px',
+              maxHeight: '260px',
+              padding: '7px 8px',
               fontSize: '0.78rem',
+              lineHeight: 1.4,
               borderRadius: '6px',
               border: '1px solid var(--surface-border)',
               background: 'var(--input-bg)',
               color: 'var(--text-primary)',
-              marginBottom: 0
+              marginBottom: 0,
+              resize: 'vertical',
+              fontFamily: 'inherit',
+              boxSizing: 'border-box'
             }}
           />
         </div>

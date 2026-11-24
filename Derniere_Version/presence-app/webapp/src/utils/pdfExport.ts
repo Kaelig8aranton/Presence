@@ -33,6 +33,14 @@ export interface ActivityBreakdownRow {
   weeklyAvgMinutes: number;
 }
 
+export interface WeeklyBreakdownRow {
+  weekStartIso: string; // Lundi YYYY-MM-DD
+  weekEndIso: string; // Dimanche YYYY-MM-DD
+  label: string; // ex: "Du 16 nov 2026 au 22 nov 2026"
+  count: number;
+  totalMinutes: number;
+}
+
 // Table de correspondance Unicode -> octet Windows-1252 (WinAnsiEncoding) pour les caractères spéciaux > 0x7F
 const WIN_ANSI_EXTENDED_MAP: Record<number, number> = {
   0x20ac: 0x80, // €
@@ -277,6 +285,73 @@ export function computeActivityBreakdownForRange(
     weeklyAvgTotalMinutes: Math.round(totalMinutes / numWeeks),
     rows
   };
+}
+
+function toIsoLocal(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getMondayOfWeek(dt: Date): Date {
+  const copy = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  const day = copy.getDay(); // 0=Dim .. 6=Sam
+  const diff = day === 0 ? -6 : 1 - day;
+  copy.setDate(copy.getDate() + diff);
+  return copy;
+}
+
+/**
+ * Calcule le temps de sport pour chacune des semaines civiles (Lundi -> Dimanche)
+ * incluses dans la plage [effectiveStartIso, effectiveEndIso].
+ */
+export function computeWeeklyBreakdownForRange(
+  sessions: PlayerPdfSessionRow[],
+  effectiveStartIso: string,
+  effectiveEndIso: string
+): WeeklyBreakdownRow[] {
+  const startDt = parseIsoDateLocal(effectiveStartIso);
+  const endDt = parseIsoDateLocal(effectiveEndIso);
+  const firstMonday = getMondayOfWeek(startDt <= endDt ? startDt : endDt);
+  const lastMonday = getMondayOfWeek(endDt >= startDt ? endDt : startDt);
+
+  const byWeek = new Map<string, { count: number; totalMinutes: number }>();
+  for (const s of sessions) {
+    if (!s.date) continue;
+    const mondayIso = toIsoLocal(getMondayOfWeek(parseIsoDateLocal(s.date)));
+    const dur = Math.max(0, Number(s.duration) || 0);
+    const cur = byWeek.get(mondayIso);
+    if (cur) {
+      cur.count += 1;
+      cur.totalMinutes += dur;
+    } else {
+      byWeek.set(mondayIso, { count: 1, totalMinutes: dur });
+    }
+  }
+
+  const weeks: WeeklyBreakdownRow[] = [];
+  const cursor = new Date(firstMonday);
+  let safety = 0;
+  while (cursor <= lastMonday && safety < 260) {
+    const monIso = toIsoLocal(cursor);
+    const sun = new Date(cursor);
+    sun.setDate(sun.getDate() + 6);
+    const sunIso = toIsoLocal(sun);
+    const stats = byWeek.get(monIso) || { count: 0, totalMinutes: 0 };
+    weeks.push({
+      weekStartIso: monIso,
+      weekEndIso: sunIso,
+      label: `Du ${formatShortFrDate(monIso)} au ${formatShortFrDate(sunIso)}`,
+      count: stats.count,
+      totalMinutes: stats.totalMinutes
+    });
+    cursor.setDate(cursor.getDate() + 7);
+    safety++;
+  }
+
+  // Plus récente en haut (cohérent avec le tableau des séances)
+  return weeks.reverse();
 }
 
 function getIntensityRgb(val: number): { bg: [number, number, number]; text: [number, number, number] } {
@@ -542,6 +617,90 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
       drawText(`${formatDurationMinutes(breakdown.weeklyAvgTotalMinutes)} / sem`, ACT_COL_X[3] + 8, by, 8.4, [0.04, 0.4, 0.28], true);
       cursorY += totalH;
     }
+
+    cursorY += 14;
+  }
+
+  // --- TABLEAU DU TEMPS DE SPORT PAR SEMAINE SUR LA PLAGE ---
+  const weeklyRows = computeWeeklyBreakdownForRange(
+    filteredSessions,
+    breakdown.effectiveStartIso,
+    breakdown.effectiveEndIso
+  );
+  if (weeklyRows.length > 0) {
+    const WK_COL_W = [215, 76, 125, CONTENT_W - (215 + 76 + 125)];
+    const WK_COL_X = [
+      MARGIN_X,
+      MARGIN_X + WK_COL_W[0],
+      MARGIN_X + WK_COL_W[0] + WK_COL_W[1],
+      MARGIN_X + WK_COL_W[0] + WK_COL_W[1] + WK_COL_W[2]
+    ];
+    const maxWeekMins = Math.max(1, ...weeklyRows.map(w => w.totalMinutes));
+
+    if (cursorY + 55 > PAGE_H - 42) {
+      startContinuationPage(false);
+    }
+    drawText(
+      `TEMPS DE SPORT PAR SEMAINE (${weeklyRows.length} SEMAINE${weeklyRows.length > 1 ? 'S' : ''})`,
+      MARGIN_X,
+      cursorY + 9,
+      8.8,
+      [0.12, 0.16, 0.23],
+      true
+    );
+    cursorY += 14;
+
+    const wkHeaderH = 20;
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, wkHeaderH, [0.18, 0.25, 0.36]);
+    drawText('SEMAINE (LUN. -> DIM.)', WK_COL_X[0] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    drawText('NB SÉANCES', WK_COL_X[1] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    drawText('TEMPS DE SPORT', WK_COL_X[2] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    drawText('VOLUME RELATIF', WK_COL_X[3] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+    cursorY += wkHeaderH;
+
+    weeklyRows.forEach((wk, idx) => {
+      const rH = 18.5;
+      if (cursorY + rH > PAGE_H - 45) {
+        startContinuationPage(false);
+        drawRectFill(MARGIN_X, cursorY, CONTENT_W, wkHeaderH, [0.18, 0.25, 0.36]);
+        drawText('SEMAINE (LUN. -> DIM.)', WK_COL_X[0] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+        drawText('NB SÉANCES', WK_COL_X[1] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+        drawText('TEMPS DE SPORT', WK_COL_X[2] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+        drawText('VOLUME RELATIF', WK_COL_X[3] + 8, cursorY + 13.5, 8, [0.97, 0.98, 0.99], true);
+        cursorY += wkHeaderH;
+      }
+      const isEven = idx % 2 === 0;
+      drawRectFill(MARGIN_X, cursorY, CONTENT_W, rH, isEven ? [0.99, 0.99, 1.0] : [0.95, 0.97, 0.99]);
+      drawRectStroke(MARGIN_X, cursorY, CONTENT_W, rH, [0.84, 0.87, 0.92], 0.4);
+      for (let c = 1; c < WK_COL_X.length; c++) {
+        drawLine(WK_COL_X[c], cursorY, WK_COL_X[c], cursorY + rH, [0.87, 0.9, 0.94], 0.4);
+      }
+
+      const by = cursorY + 12.5;
+      drawText(wk.label, WK_COL_X[0] + 8, by, 8.1, [0.06, 0.09, 0.16], true);
+      drawText(`${wk.count}`, WK_COL_X[1] + 8, by, 8.1, [0.25, 0.3, 0.38], false);
+      drawText(
+        wk.totalMinutes > 0 ? formatDurationMinutes(wk.totalMinutes) : '0 min',
+        WK_COL_X[2] + 8,
+        by,
+        8.1,
+        wk.totalMinutes > 0 ? [0.15, 0.35, 0.68] : [0.55, 0.6, 0.68],
+        wk.totalMinutes > 0
+      );
+
+      // Barre visuelle de volume hebdomadaire
+      const barMaxW = WK_COL_W[3] - 16;
+      const barH = 7;
+      const barX = WK_COL_X[3] + 8;
+      const barY = cursorY + (rH - barH) / 2;
+      drawRectFill(barX, barY, barMaxW, barH, [0.89, 0.92, 0.96]);
+      if (wk.totalMinutes > 0) {
+        const fillW = Math.max(3, (wk.totalMinutes / maxWeekMins) * barMaxW);
+        drawRectFill(barX, barY, fillW, barH, [0.06, 0.65, 0.48]);
+      }
+
+      cursorY += rH;
+    });
 
     cursorY += 14;
   }
