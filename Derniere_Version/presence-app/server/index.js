@@ -2061,6 +2061,37 @@ app.post('/api/admin/logs/:id/rollback', authenticateToken, requireAdmin, async 
         }
       }
 
+      // Si cette modification concernait toute une série, rétablir également toutes les autres séances de la série
+      if (oldValue._seriesUpdate && Array.isArray(oldValue._seriesPreviousStates)) {
+        for (const prevEv of oldValue._seriesPreviousStates) {
+          if (!prevEv || !prevEv.id) continue;
+          await db.run(`
+            UPDATE events
+            SET start_time = ?, end_time = ?, type = ?, description = ?,
+                categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?,
+                scope = ?, team_id = ?,
+                visibility_type = ?, visibility_user_ids = ?, effort_duration = ?, allow_team_generation = ?
+            WHERE id = ?
+          `, [
+            prevEv.start_time,
+            prevEv.end_time,
+            prevEv.type,
+            prevEv.description || null,
+            prevEv.categorie || null,
+            prevEv.lieu || null,
+            prevEv.lieu_link || null,
+            prevEv.id_equipe_convie || null,
+            prevEv.scope || 'club',
+            prevEv.team_id || null,
+            prevEv.visibility_type || 'club',
+            prevEv.visibility_user_ids || null,
+            prevEv.effort_duration !== undefined ? prevEv.effort_duration : null,
+            prevEv.allow_team_generation !== undefined ? (prevEv.allow_team_generation === 0 ? 0 : 1) : 1,
+            prevEv.id
+          ]);
+        }
+      }
+
       // Rebuild event attendees
       await db.run('DELETE FROM event_attendees WHERE event_id = ?', [entityId]);
       if (oldValue.attendees && Array.isArray(oldValue.attendees)) {
@@ -3987,7 +4018,17 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       }
     }
 
+    let seriesPreviousStates = null;
     if (updateSeries && e.seriesId) {
+      // Sauvegarder l'état précédent de toutes les autres séances de la série pour permettre un rollback complet
+      seriesPreviousStates = await db.all(`
+        SELECT id, start_time, end_time, type, description, categorie, lieu, lieu_link,
+               id_equipe_convie, scope, team_id, visibility_type, visibility_user_ids,
+               effort_duration, allow_team_generation
+        FROM events
+        WHERE series_id = ? AND id != ? AND is_deleted = 0
+      `, [e.seriesId, id]);
+
       await db.run(`
         UPDATE events 
         SET start_time = ?, end_time = ?, type = ?, description = ?, 
@@ -4028,6 +4069,12 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       e.joueursNonJoueurs = oldVal.joueursNonJoueurs;
       e.retard = oldVal.retard;
       e.departAnticipe = oldVal.departAnticipe;
+      if (updateSeries && e.seriesId && Array.isArray(seriesPreviousStates)) {
+        oldVal._seriesUpdate = true;
+        oldVal._seriesPreviousStates = seriesPreviousStates;
+        e._seriesUpdate = true;
+        e._seriesCount = seriesPreviousStates.length + 1;
+      }
     }
     await logAction(db, req.user.id, req.user.username, 'UPDATE', 'event', id, oldVal, e);
 

@@ -101,7 +101,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   }, [activeTab]);
 
   const handleTap = (e: React.MouseEvent) => {
-    if (selectedEvent || showFormModal) {
+    if (!user || selectedEvent || showFormModal) {
       return;
     }
     const target = e.target as HTMLElement;
@@ -485,7 +485,9 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     return hasSeriesId || hasRecurrence;
   };
 
-  const eventsToDisplay = viewMode === 'no-series'
+  const effectiveViewMode: TimelineViewMode = !user ? 'compact' : viewMode;
+
+  const eventsToDisplay = effectiveViewMode === 'no-series'
     ? filteredEvents.filter(ev => !isEventInSeries(ev))
     : filteredEvents;
 
@@ -539,6 +541,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   }, [viewMode]);
 
   const handleToggleViewMode = (newMode: TimelineViewMode) => {
+    if (!user) return;
     if (newMode === viewMode) return;
 
     const eventElements = rootRef.current?.querySelectorAll('[data-event-id]');
@@ -1132,7 +1135,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                         <EventCard 
                           event={event} 
                           onClick={user ? () => handleOpenEvent(event) : undefined}
-                          viewMode={viewMode}
+                          viewMode={effectiveViewMode}
                         />
                       </div>
                     );
@@ -1175,7 +1178,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                       <EventCard 
                         event={event} 
                         onClick={user ? () => handleOpenEvent(event) : undefined}
-                        viewMode={viewMode}
+                        viewMode={effectiveViewMode}
                       />
                     </div>
                   ))}
@@ -1186,8 +1189,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
         </div>
       )}
 
-      {/* Floating View Mode Toggle */}
-      {isActiveView && !selectedEvent && !showFormModal && (
+      {/* Floating View Mode Toggle (uniquement pour les utilisateurs connectés ; en non connecté la vue reste exclusivement compacte) */}
+      {user && isActiveView && !selectedEvent && !showFormModal && (
         <div style={{ 
           position: 'fixed',
           bottom: '90px',

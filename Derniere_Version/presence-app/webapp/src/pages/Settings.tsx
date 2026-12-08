@@ -2136,7 +2136,9 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
     {
       id: 'useful_links',
       title: 'Liens utiles & Organisation',
-      subtitle: 'Google Sheet Orga mercredi soir, Calendrier CRHS IDF et Stages France',
+      subtitle: user
+        ? 'Google Sheet Orga mercredi soir, Calendrier CRHS IDF et Stages France'
+        : 'Calendrier CRHS IDF et Calendrier des Stages France',
       icon: ExternalLink,
       color: '#10b981',
       bgColor: 'rgba(16, 185, 129, 0.15)',
@@ -2746,6 +2748,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {user && (
                 <a
                   href="https://docs.google.com/spreadsheets/d/1J0ED1NqyYIZqrP321tkUhQh57tn280uzz8GwT2LBA2k/edit?usp=sharing"
                   target="_blank"
@@ -2774,6 +2777,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   </div>
                   <ExternalLink size={18} style={{ color: '#34d399', flexShrink: 0 }} />
                 </a>
+                )}
 
                 <a
                   href="https://docs.google.com/spreadsheets/d/1MwJ9Axhv0UUBJkvq2cy-GN_QTYat32KMEbs19pTIzk0"
@@ -2833,6 +2837,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   <ExternalLink size={18} style={{ color: '#fbbf24', flexShrink: 0 }} />
                 </a>
 
+                {user && (
                 <a
                   href="https://docs.google.com/spreadsheets/d/1q6QHAk4PGAzPSFyyylIqE6DnE96yk9au4xv2hiT-dQQ/edit?usp=drive_link"
                   target="_blank"
@@ -2861,6 +2866,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   </div>
                   <ExternalLink size={18} style={{ color: '#c084fc', flexShrink: 0 }} />
                 </a>
+                )}
               </div>
             </div>
           )}
