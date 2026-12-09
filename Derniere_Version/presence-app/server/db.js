@@ -1021,6 +1021,114 @@ export async function initDb() {
     );
   `);
 
+  // 12c. Multi-clubs, accès extérieurs et groupes transverses (ex: Équipe de France)
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS clubs (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      slug TEXT UNIQUE NOT NULL,
+      description TEXT,
+      color TEXT NOT NULL DEFAULT '#3b82f6',
+      created_by TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS club_memberships (
+      club_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'player', -- 'admin' | 'coach' | 'player' | 'guest'
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (club_id, player_id),
+      FOREIGN KEY (club_id) REFERENCES clubs(id) ON DELETE CASCADE,
+      FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS event_access_requests (
+      id TEXT PRIMARY KEY,
+      club_id TEXT NOT NULL,
+      event_id TEXT, -- NULL = demande d'accès général aux séances du club, sinon séance précise
+      player_id TEXT NOT NULL,
+      message TEXT,
+      status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'approved' | 'rejected'
+      reviewed_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (club_id) REFERENCES clubs(id) ON DELETE CASCADE,
+      FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_access_req_club ON event_access_requests(club_id, status);
+    CREATE INDEX IF NOT EXISTS idx_access_req_player ON event_access_requests(player_id);
+
+    CREATE TABLE IF NOT EXISTS transversal_groups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'national_team', -- 'national_team' | 'selection' | 'custom'
+      description TEXT,
+      color TEXT NOT NULL DEFAULT '#f59e0b',
+      created_by TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS transversal_group_members (
+      group_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'player', -- 'coach' | 'player'
+      share_with_coaches INTEGER NOT NULL DEFAULT 1,
+      share_with_players INTEGER NOT NULL DEFAULT 0,
+      share_comments INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (group_id, player_id),
+      FOREIGN KEY (group_id) REFERENCES transversal_groups(id) ON DELETE CASCADE,
+      FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Colonnes multi-club & ouverture aux extérieurs sur players, teams et events (migrations non destructives)
+  if (!(await columnExists(database, 'players', 'primary_club_id'))) {
+    await database.exec(`ALTER TABLE players ADD COLUMN primary_club_id TEXT DEFAULT 'club_lagny'`);
+  }
+  if (!(await columnExists(database, 'teams', 'club_id'))) {
+    await database.exec(`ALTER TABLE teams ADD COLUMN club_id TEXT DEFAULT 'club_lagny'`);
+  }
+  if (!(await columnExists(database, 'events', 'club_id'))) {
+    await database.exec(`ALTER TABLE events ADD COLUMN club_id TEXT DEFAULT 'club_lagny'`);
+  }
+  if (!(await columnExists(database, 'events', 'group_id'))) {
+    await database.exec(`ALTER TABLE events ADD COLUMN group_id TEXT`);
+  }
+  if (!(await columnExists(database, 'events', 'open_to_guests'))) {
+    await database.exec(`ALTER TABLE events ADD COLUMN open_to_guests INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!(await columnExists(database, 'events', 'guest_capacity'))) {
+    await database.exec(`ALTER TABLE events ADD COLUMN guest_capacity INTEGER`);
+  }
+
+  // Initialiser le club par défaut "Lagny" si aucun club n'existe encore
+  const existingClubsCount = await database.get('SELECT COUNT(*) as c FROM clubs');
+  if (!existingClubsCount || existingClubsCount.c === 0) {
+    const nowTs = Date.now();
+    await database.run(
+      `INSERT INTO clubs (id, name, slug, description, color, created_by, created_at)
+       VALUES ('club_lagny', 'Lagny', 'lagny', 'Club historique Lagny Hockey Subaquatique', '#3b82f6', 'system', ?)`,
+      [nowTs]
+    );
+    await database.run(`UPDATE players SET primary_club_id = 'club_lagny' WHERE primary_club_id IS NULL OR primary_club_id = ''`);
+    await database.run(`UPDATE teams SET club_id = 'club_lagny' WHERE club_id IS NULL OR club_id = ''`);
+    await database.run(`UPDATE events SET club_id = 'club_lagny' WHERE club_id IS NULL OR club_id = ''`);
+
+    // Rattacher tous les joueurs existants à Lagny (en conservant le rôle admin pour les comptes admin existants)
+    const allExistingPlayers = await database.all('SELECT id FROM players WHERE is_deleted = 0');
+    const adminPlayerRows = await database.all("SELECT player_id FROM users WHERE role = 'admin' AND player_id IS NOT NULL");
+    const adminPlayerSet = new Set(adminPlayerRows.map(r => r.player_id));
+    for (const p of allExistingPlayers) {
+      const memberRole = adminPlayerSet.has(p.id) ? 'admin' : 'player';
+      await database.run(
+        `INSERT OR IGNORE INTO club_memberships (club_id, player_id, role, created_at) VALUES ('club_lagny', ?, ?, ?)`,
+        [p.id, memberRole, nowTs]
+      );
+    }
+  }
+
   // Generate VAPID keys if they don't exist
   let publicKeyRow = await database.get("SELECT value FROM settings WHERE key = 'vapid_public_key'");
   let privateKeyRow = await database.get("SELECT value FROM settings WHERE key = 'vapid_private_key'");

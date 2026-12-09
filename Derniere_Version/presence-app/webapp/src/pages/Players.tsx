@@ -576,6 +576,8 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
         }
 
         const isTeamScope = ev.scope === 'team';
+        const playerPrimaryClubId = activePlayer.primaryClubId || 'club_lagny';
+        const isOtherClubEvent = Boolean(ev.clubId && ev.clubId !== playerPrimaryClubId);
         const isNotPlaying = ev.joueursNonJoueurs?.includes(activePlayer.id);
         
         const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, baseSportMins - totalAbsenceMins);
@@ -585,7 +587,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
         if (ev.date >= filterStartDateStr) {
           presencesRange++;
           personalRange += adjustedPersonalMins;
-          if (isTeamScope) {
+          if (isTeamScope || isOtherClubEvent) {
             sportPersoRange += adjustedSportMins;
           } else {
             sportClubRange += adjustedSportMins;
@@ -990,12 +992,12 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
               <div className="stat-label">Présences</div>
             </div>
             <div className="stat-box">
-              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportClubRange)}</div>
-              <div className="stat-label">Sport Club</div>
+              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportClubRange + sportPersoRange)}</div>
+              <div className="stat-label">Sport total</div>
             </div>
             <div className="stat-box">
               <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportPersoRange)}</div>
-              <div className="stat-label">Sport Perso</div>
+              <div className="stat-label">Sport perso</div>
             </div>
             <div className="stat-box">
               <div className="stat-value">{retardRange > 0 ? `${retardRange} min` : '0 min'}</div>

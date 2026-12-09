@@ -31,11 +31,13 @@ export interface PlayerData {
   postes_competition?: string[];
   postes_competition_par_equipe?: Record<string, string>;
   postes_souhaites?: string[];
+  primaryClubId?: string;
 }
 
 export interface TeamData {
   id_equipe: string;
   name: string;
+  clubId?: string;
   players: string[]; // Liste des IDs (3 chiffres) des joueurs membres
   coaches: string[]; // Liste des IDs (3 chiffres) des coachs
   stats2d?: number[][]; // [[sport_semaine, sport_mois, sport_saison], [perso_semaine, perso_mois, perso_saison]]
@@ -90,6 +92,65 @@ export interface EventData {
   // Permet de conserver l'historique (ex: un Cadet devenu Junior reste affiché en
   // Cadet dans les anciens événements).
   playerTeamSnapshot?: Record<string, string>; // player ID → team ID
+  clubId?: string;
+  groupId?: string;
+  openToGuests?: boolean;
+  guestCapacity?: number;
+}
+
+export interface ClubData {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  color: string;
+  createdBy?: string;
+  createdAt: number;
+}
+
+export interface ClubMembership {
+  clubId: string;
+  playerId: string;
+  role: 'admin' | 'coach' | 'player' | 'guest';
+  createdAt: number;
+}
+
+export interface TransversalGroupMember {
+  groupId: string;
+  playerId: string;
+  role: 'coach' | 'player';
+  shareWithCoaches: boolean;
+  shareWithPlayers: boolean;
+  shareComments: boolean;
+  updatedAt: number;
+}
+
+export interface TransversalGroup {
+  id: string;
+  name: string;
+  type: 'national_team' | 'selection' | 'custom';
+  description?: string;
+  color: string;
+  createdBy?: string;
+  createdAt: number;
+  members: TransversalGroupMember[];
+}
+
+export interface EventAccessRequest {
+  id: string;
+  clubId: string;
+  eventId?: string;
+  playerId: string;
+  message?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ActiveSpace {
+  type: 'club' | 'group' | 'open_guests';
+  id: string; // clubId, groupId, ou 'open_guests'
 }
 
 export interface AppData {
@@ -97,6 +158,10 @@ export interface AppData {
   players: PlayerData[];
   teams: TeamData[];
   matchs: MatchData[];
+  clubs?: ClubData[];
+  clubMemberships?: ClubMembership[];
+  transversalGroups?: TransversalGroup[];
+  accessRequests?: EventAccessRequest[];
 }
 
 export interface User {

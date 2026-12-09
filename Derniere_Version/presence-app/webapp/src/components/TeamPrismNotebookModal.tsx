@@ -385,9 +385,13 @@ function getPrismThemeTokens(theme: EffectiveTheme) {
 interface TeamPrismNotebookModalProps {
   team: TeamData;
   onClose: () => void;
+  groupPrivacy?: {
+    isViewerCoach: boolean;
+    membersById: Record<string, { shareWithCoaches: boolean; shareWithPlayers: boolean; shareComments: boolean }>;
+  };
 }
 
-export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ team, onClose }) => {
+export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ team, onClose, groupPrivacy }) => {
   const { data, addEvent, updateEvent, deleteEvent, updateRsvp } = useData();
   const { user, token } = useAuth();
   const effectiveTheme = useEffectiveTheme();
@@ -440,10 +444,18 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
   const longPressTimerRef = useRef<number | null>(null);
   const customDurationInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Liste des membres de l'équipe (joueurs + coachs sans doublon)
+  // Liste des membres de l'équipe (joueurs + coachs sans doublon), filtrée selon les droits de partage si groupe transverse (EDF)
   const rawMemberIds = useMemo(() => {
-    return Array.from(new Set([...(team.players || []), ...(team.coaches || [])])).filter(Boolean);
-  }, [team.players, team.coaches]);
+    const all = Array.from(new Set([...(team.players || []), ...(team.coaches || [])])).filter(Boolean);
+    if (!groupPrivacy) return all;
+    const myPid = user?.playerId || '';
+    return all.filter(pid => {
+      if (pid === myPid) return true;
+      const prefs = groupPrivacy.membersById[pid];
+      if (!prefs) return groupPrivacy.isViewerCoach;
+      return groupPrivacy.isViewerCoach ? prefs.shareWithCoaches : prefs.shareWithPlayers;
+    });
+  }, [team.players, team.coaches, groupPrivacy, user?.playerId]);
 
   // Ordre effectif des faces (personnalisé ou par défaut)
   const orderedMemberIds = useMemo(() => {
@@ -868,7 +880,11 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
             ? meta.duration
             : computedDuration;
         const intensity = meta?.intensity !== undefined ? meta.intensity : 7;
-        const comment = meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment;
+        const hideComments =
+          Boolean(groupPrivacy) &&
+          pid !== (user?.playerId || '') &&
+          groupPrivacy?.membersById[pid]?.shareComments === false;
+        const comment = hideComments ? '' : (meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment);
         const isShared = ev.scope === 'club' || !ev.scope || presents.length > 1;
 
         map[pid].push({

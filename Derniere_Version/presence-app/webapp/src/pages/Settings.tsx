@@ -10,8 +10,9 @@ import {
   Shield, History, Users, LogOut, KeyRound, Brain,
   ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
   Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity,
-  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe, Search
+  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe, Search, Building2
 } from 'lucide-react';
+import { MultiClubGroupsManager } from '../components/MultiClubGroupsManager';
 import { useLanguage, LANGUAGE_OPTIONS, type AppLanguage } from '../context/LanguageContext';
 import { ServerTrafficSection } from '../components/ServerTrafficSection';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -2134,6 +2135,15 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       visible: true
     },
     {
+      id: 'clubs_groups',
+      title: 'Clubs & Équipes transverses (EDF)',
+      subtitle: `${(data.clubs || []).length} club(s) • ${(data.transversalGroups || []).length} groupe(s) transverse(s) & accès extérieurs`,
+      icon: Building2,
+      color: '#f59e0b',
+      bgColor: 'rgba(245, 158, 11, 0.15)',
+      visible: !!user
+    },
+    {
       id: 'useful_links',
       title: 'Liens utiles & Organisation',
       subtitle: user
@@ -2727,6 +2737,13 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   </div>
                 </>
               )}
+            </div>
+          )}
+
+          {/* 1.1 SECTION CLUBS & GROUPES TRANSVERSES (ÉQUIPE DE FRANCE) */}
+          {activeSection === 'clubs_groups' && user && (
+            <div className="event-card" style={{ marginBottom: '16px' }}>
+              <MultiClubGroupsManager />
             </div>
           )}
 

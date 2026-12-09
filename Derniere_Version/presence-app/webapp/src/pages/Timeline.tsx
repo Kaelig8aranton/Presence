@@ -15,7 +15,7 @@ import { useSearchParams } from 'react-router-dom';
 export type TimelineViewMode = 'detailed' | 'compact' | 'no-series';
 
 export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: boolean }> = ({ tabProp, isActiveView = true }) => {
-  const { data, addEvent, updateEvent, deleteEvent } = useData();
+  const { data, addEvent, updateEvent, deleteEvent, activeSpace, setActiveSpace } = useData();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedEvent, setSelectedEvent] = useState<EventData | null>(null);
@@ -282,6 +282,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
   const [visibilityUserIds, setVisibilityUserIds] = useState<string[]>([]);
   const [formTeamIds, setFormTeamIds] = useState<string[]>([]);
   const [allowTeamGeneration, setAllowTeamGeneration] = useState(true);
+  const [openToGuests, setOpenToGuests] = useState(false);
   const [formScope, setFormScope] = useState<'club' | 'team'>('club');
 
   // États de synchronisation intelligente Heure début / Heure fin / Durée
@@ -444,10 +445,18 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     return eventEndDate < today;
   };
 
-  // Filtrer les événements par scope
+  // Filtrer les événements par scope et par espace actif (club / séances ouvertes aux extérieurs)
   const filteredEvents = data.events.filter(ev => {
     if (activeTab === 'club') {
-      return !ev.scope || ev.scope === 'club';
+      if (ev.scope && ev.scope !== 'club') return false;
+      if (user && activeSpace.type === 'open_guests') {
+        const myPrimaryClub = data.players.find(p => p.id === user.playerId)?.primaryClubId || 'club_lagny';
+        return Boolean(ev.openToGuests) && (ev.clubId || 'club_lagny') !== myPrimaryClub;
+      }
+      if (user && activeSpace.type === 'club') {
+        return (ev.clubId || 'club_lagny') === activeSpace.id;
+      }
+      return true;
     } else {
       // Pour les événements "Hors Club" (scope === 'team')
       if (ev.scope !== 'team') return false;
@@ -599,6 +608,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     setCommentaire('');
     setVideoLink('');
     setInvitedTeamIds([]);
+    setAllowTeamGeneration(true);
+    setOpenToGuests(false);
     setVisibilityType('club');
     setVisibilityUserIds([]);
     setFormTeamIds([]);
@@ -685,7 +696,9 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
         setInvitedTeamIds(Array.isArray(tpl.invitedTeamIds) ? tpl.invitedTeamIds : []);
 
         if (targetScope === 'club') {
-          setVisibilityType('club');
+          setAllowTeamGeneration(true);
+    setOpenToGuests(false);
+    setVisibilityType('club');
           setFormTeamIds([]);
           setVisibilityUserIds([]);
         } else {
@@ -782,6 +795,8 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
       : (myTeams[0]?.id_equipe || data.teams[0]?.id_equipe || '');
     setFormTeamIds(initialScope === 'team' && initialTeamId ? [initialTeamId] : []);
     // Par défaut sur Club comme sur Hors Club : visible par tout le club (utilisateurs connectés)
+    setAllowTeamGeneration(true);
+    setOpenToGuests(false);
     setVisibilityType('club');
     setVisibilityUserIds([]);
     setAllowTeamGeneration(true);
@@ -824,6 +839,7 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     setVisibilityUserIds(event.visibilityUserIds || []);
     setFormTeamIds(event.team_id ? event.team_id.split(',') : []);
     setAllowTeamGeneration(event.allowTeamGeneration !== false);
+    setOpenToGuests(Boolean(event.openToGuests));
     setFormScope(event.scope === 'team' ? 'team' : 'club');
     
     const eventType = event.type || "Course";
@@ -974,7 +990,11 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
       recurrenceEndDate: recurrenceEndDate || undefined,
       videoLink: videoLink || undefined,
       commentaire,
-      allowTeamGeneration
+      allowTeamGeneration,
+      openToGuests,
+      clubId: editingEventId
+        ? (data.events.find(ev => ev.id === editingEventId)?.clubId || 'club_lagny')
+        : (activeSpace.type === 'club' ? activeSpace.id : 'club_lagny')
     };
 
     if (editingEventId) {
@@ -1087,6 +1107,63 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
           <Film size={20} />
         </button>
       </div>
+
+      {/* Sélecteur rapide d'espace (Multi-clubs & Séances ouvertes aux extérieurs) */}
+      {user && activeTab === 'club' && ((data.clubs?.length || 0) > 1 || activeSpace.type !== 'club') && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            overflowX: 'auto',
+            paddingBottom: '10px',
+            marginBottom: '8px'
+          }}
+        >
+          {(data.clubs || []).map(club => {
+            const isSel = activeSpace.type === 'club' && activeSpace.id === club.id;
+            return (
+              <button
+                key={club.id}
+                type="button"
+                onClick={() => setActiveSpace({ type: 'club', id: club.id })}
+                style={{
+                  padding: '5px 11px',
+                  borderRadius: '999px',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  background: isSel ? (club.color || 'var(--primary-color)') : 'var(--surface-color)',
+                  color: isSel ? '#fff' : 'var(--text-secondary)',
+                  border: isSel ? '1px solid transparent' : '1px solid var(--surface-border)',
+                  margin: 0
+                }}
+              >
+                {club.name}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setActiveSpace({ type: 'open_guests', id: 'open_guests' })}
+            style={{
+              padding: '5px 11px',
+              borderRadius: '999px',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              background: activeSpace.type === 'open_guests' ? '#10b981' : 'var(--surface-color)',
+              color: activeSpace.type === 'open_guests' ? '#06281e' : '#10b981',
+              border: '1px solid rgba(16, 185, 129, 0.4)',
+              margin: 0
+            }}
+          >
+            🌐 Séances ouvertes
+          </button>
+        </div>
+      )}
 
       {/* Hors Club Team Selector Removed */}
 
@@ -1455,7 +1532,9 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                         type="button"
                         onClick={() => {
                           setFormScope('club');
-                          setVisibilityType('club');
+                          setAllowTeamGeneration(true);
+    setOpenToGuests(false);
+    setVisibilityType('club');
                           setFormTeamIds([]);
                         }}
                         style={{
@@ -1476,7 +1555,9 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                         onClick={() => {
                           setFormScope('team');
                           // Par défaut sur Hors Club : visible par tout le club (utilisateurs connectés)
-                          setVisibilityType('club');
+                          setAllowTeamGeneration(true);
+    setOpenToGuests(false);
+    setVisibilityType('club');
                         }}
                         style={{
                           padding: '10px 12px',
@@ -1904,6 +1985,32 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
                     style={{ width: '20px', height: '20px', margin: 0, cursor: 'pointer' }}
                   />
                 </label>
+
+                {/* 8b. Case à cocher : Ouvrir la séance aux extérieurs (autres clubs) */}
+                {formScope === 'club' && (
+                  <label style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    background: openToGuests ? 'rgba(16, 185, 129, 0.12)' : 'var(--input-bg)',
+                    border: openToGuests ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--surface-border)',
+                    cursor: 'pointer',
+                    margin: 0
+                  }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
+                      🌐 Ouvrir cette séance aux extérieurs (autres clubs)
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={openToGuests}
+                      onChange={(e) => setOpenToGuests(e.target.checked)}
+                      style={{ width: '20px', height: '20px', margin: 0, cursor: 'pointer' }}
+                    />
+                  </label>
+                )}
 
                 {/* 9. Récurrence */}
                 {!editingEventId && (

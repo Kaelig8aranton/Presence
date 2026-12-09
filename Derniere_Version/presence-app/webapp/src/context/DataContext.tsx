@@ -1,6 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { AppData, EventData, PlayerData, TeamData, MatchData, InAppNotification } from '../types';
+import type {
+  AppData,
+  EventData,
+  PlayerData,
+  TeamData,
+  MatchData,
+  InAppNotification,
+  ActiveSpace
+} from '../types';
 import { useAuth } from './AuthContext';
 import { parseLocalDateTime } from '../utils/dateUtils';
 
@@ -56,13 +64,31 @@ interface DataContextType {
   onlineCount: number;
   onlineUsers: Array<{ id: string; username: string; role: string; playerId?: string }>;
   anonymousOnlineCount: number;
+
+  // Multi-clubs, accès extérieurs & groupes transverses (Équipe de France)
+  activeSpace: ActiveSpace;
+  setActiveSpace: (space: ActiveSpace) => void;
+  reloadData: () => Promise<void>;
+  createClub: (payload: { name: string; description?: string; color?: string; adminPlayerId?: string }) => Promise<any>;
+  addClubMember: (clubId: string, payload: { playerId: string; role: 'admin' | 'coach' | 'player' | 'guest'; setAsPrimary?: boolean }) => Promise<void>;
+  removeClubMember: (clubId: string, playerId: string) => Promise<void>;
+  createAccessRequest: (payload: { clubId: string; eventId?: string; message?: string }) => Promise<void>;
+  reviewAccessRequest: (requestId: string, status: 'approved' | 'rejected') => Promise<void>;
+  createGroup: (payload: { name: string; type?: 'national_team' | 'selection' | 'custom'; description?: string; color?: string; coachIds?: string[]; playerIds?: string[] }) => Promise<any>;
+  updateGroup: (groupId: string, payload: { name?: string; description?: string; color?: string; coachIds?: string[]; playerIds?: string[] }) => Promise<void>;
+  deleteGroup: (groupId: string) => Promise<void>;
+  updateGroupSharing: (groupId: string, payload: { shareWithCoaches?: boolean; shareWithPlayers?: boolean; shareComments?: boolean }) => Promise<void>;
 }
 
 const defaultData: AppData = {
   events: [],
   players: [],
   teams: [],
-  matchs: []
+  matchs: [],
+  clubs: [],
+  clubMemberships: [],
+  transversalGroups: [],
+  accessRequests: []
 };
 
 const defaultTrash: TrashData = {
@@ -175,6 +201,24 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [onlineUsers, setOnlineUsers] = useState<Array<{ id: string; username: string; role: string; playerId?: string }>>([]);
   const [anonymousOnlineCount, setAnonymousOnlineCount] = useState<number>(0);
+
+  const [activeSpace, setActiveSpaceState] = useState<ActiveSpace>(() => {
+    try {
+      const saved = localStorage.getItem('presence_active_space');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.type && parsed.id) return parsed;
+      }
+    } catch {}
+    return { type: 'club', id: 'club_lagny' };
+  });
+
+  const setActiveSpace = (space: ActiveSpace) => {
+    setActiveSpaceState(space);
+    try {
+      localStorage.setItem('presence_active_space', JSON.stringify(space));
+    } catch {}
+  };
   const { token, user } = useAuth();
 
   const updateTimeouts = useRef<{ [key: string]: ReturnType<typeof setTimeout> }>({});
@@ -1319,7 +1363,100 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       updateNotificationSettings,
       onlineCount,
       onlineUsers,
-      anonymousOnlineCount
+      anonymousOnlineCount,
+      activeSpace,
+      setActiveSpace,
+      reloadData: loadData,
+      createClub: async (payload) => {
+        const res = await fetchWithAuth(`${API_URL}/clubs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur création club');
+        await loadData();
+        return json;
+      },
+      addClubMember: async (clubId, payload) => {
+        const res = await fetchWithAuth(`${API_URL}/clubs/${clubId}/members`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur ajout membre');
+        await loadData();
+      },
+      removeClubMember: async (clubId, playerId) => {
+        const res = await fetchWithAuth(`${API_URL}/clubs/${clubId}/members/${playerId}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}));
+          throw new Error(json.error || 'Erreur suppression membre');
+        }
+        await loadData();
+      },
+      createAccessRequest: async (payload) => {
+        const res = await fetchWithAuth(`${API_URL}/access-requests`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Erreur demande d'accès");
+        await loadData();
+      },
+      reviewAccessRequest: async (requestId, status) => {
+        const res = await fetchWithAuth(`${API_URL}/access-requests/${requestId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur traitement demande');
+        await loadData();
+      },
+      createGroup: async (payload) => {
+        const res = await fetchWithAuth(`${API_URL}/groups`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur création groupe');
+        await loadData();
+        return json;
+      },
+      updateGroup: async (groupId, payload) => {
+        const res = await fetchWithAuth(`${API_URL}/groups/${groupId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur mise à jour groupe');
+        await loadData();
+      },
+      deleteGroup: async (groupId) => {
+        const res = await fetchWithAuth(`${API_URL}/groups/${groupId}`, {
+          method: 'DELETE'
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur suppression groupe');
+        await loadData();
+      },
+      updateGroupSharing: async (groupId, payload) => {
+        const res = await fetchWithAuth(`${API_URL}/groups/${groupId}/sharing`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'Erreur mise à jour partage');
+        await loadData();
+      }
     }}>
       {children}
     </DataContext.Provider>

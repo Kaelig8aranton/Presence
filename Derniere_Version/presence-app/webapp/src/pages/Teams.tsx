@@ -559,6 +559,8 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           const retardMins = ev.retard?.[pid] || 0;
           const totalAbsenceMins = missedMins + retardMins;
           const isTeamScope = ev.scope === 'team';
+          const teamClubId = activeTeam.clubId || 'club_lagny';
+          const isOtherClubEvent = Boolean(ev.clubId && ev.clubId !== teamClubId);
           
           const isNotPlaying = ev.joueursNonJoueurs?.includes(pid);
           const adjustedSportMins = isNotPlaying ? 0 : Math.max(0, sportMins - totalAbsenceMins);
@@ -568,7 +570,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           if (ev.date >= filterStartDateStr) {
             presencesRange++;
             personalRange += adjustedPersonalMins;
-            if (isTeamScope) {
+            if (isTeamScope || isOtherClubEvent) {
               sportPersoRange += adjustedSportMins;
             } else {
               sportClubRange += adjustedSportMins;
@@ -863,12 +865,12 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
               <div className="stat-label">Présences cumulées</div>
             </div>
             <div className="stat-box">
-              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportClubRange)}</div>
-              <div className="stat-label">Sport Club</div>
+              <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportClubRange + sportPersoRange)}</div>
+              <div className="stat-label">Sport total</div>
             </div>
             <div className="stat-box">
               <div className="stat-value" style={{ fontSize: '1.25rem', paddingTop: '10px' }}>{formatMinutes(sportPersoRange)}</div>
-              <div className="stat-label">Sport Perso</div>
+              <div className="stat-label">Sport perso</div>
             </div>
             <div className="stat-box">
               <div className="stat-value">{retardRange > 0 ? `${retardRange} min` : '0 min'}</div>

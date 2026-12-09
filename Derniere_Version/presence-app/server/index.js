@@ -2294,6 +2294,7 @@ app.get('/api/data', optionalAuthenticateToken, async (req, res) => {
         // en base et ne renvoie que les affectations d'equipes (des ids, jamais de note).
         teams: playerTeamsMap[p.id] || [],
         level: p.level || '',
+        primaryClubId: p.primary_club_id || 'club_lagny',
         postes_competition: p.postes_competition ? JSON.parse(p.postes_competition) : [],
         postes_competition_par_equipe: p.postes_competition_par_equipe ? JSON.parse(p.postes_competition_par_equipe) : {},
         postes_souhaites: p.postes_souhaites ? JSON.parse(p.postes_souhaites) : []
@@ -2327,6 +2328,7 @@ app.get('/api/data', optionalAuthenticateToken, async (req, res) => {
       const tData = {
         id_equipe: t.id_equipe,
         name: t.name,
+        clubId: t.club_id || 'club_lagny',
         players: teamPlayersMap[t.id_equipe] || [],
         coaches: teamCoachesMap[t.id_equipe] || [],
         stats2d: t.stats_2d ? JSON.parse(t.stats_2d) : undefined
@@ -2532,7 +2534,11 @@ app.get('/api/data', optionalAuthenticateToken, async (req, res) => {
         seriesId: e.series_id || undefined,
         effortDuration: e.effort_duration !== null ? e.effort_duration : undefined,
         teams_locked: e.teams_locked || 0,
-        allowTeamGeneration: e.allow_team_generation !== 0 && e.allow_team_generation !== false
+        allowTeamGeneration: e.allow_team_generation !== 0 && e.allow_team_generation !== false,
+        clubId: e.club_id || 'club_lagny',
+        groupId: e.group_id || undefined,
+        openToGuests: e.open_to_guests === 1,
+        guestCapacity: e.guest_capacity !== null && e.guest_capacity !== undefined ? e.guest_capacity : undefined
       };
       if (e.is_deleted === 1) {
         trashEvents.push(eData);
@@ -2541,8 +2547,84 @@ app.get('/api/data', optionalAuthenticateToken, async (req, res) => {
       }
     });
 
+    // Multi-club, memberships, transversal groups (Équipe de France) & guest access requests
+    const clubsRows = await db.all('SELECT * FROM clubs ORDER BY created_at ASC');
+    const membershipsRows = await db.all('SELECT * FROM club_memberships');
+    const clubs = clubsRows.map(c => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      color: c.color || '#3b82f6',
+      createdBy: c.created_by || undefined,
+      createdAt: c.created_at
+    }));
+    const clubMemberships = membershipsRows.map(m => ({
+      clubId: m.club_id,
+      playerId: m.player_id,
+      role: m.role,
+      createdAt: m.created_at
+    }));
+
+    const groupsRows = await db.all('SELECT * FROM transversal_groups ORDER BY created_at ASC');
+    const groupMembersRows = await db.all('SELECT * FROM transversal_group_members');
+    const groupMembersMap = {};
+    groupMembersRows.forEach(gm => {
+      if (!groupMembersMap[gm.group_id]) groupMembersMap[gm.group_id] = [];
+      groupMembersMap[gm.group_id].push({
+        groupId: gm.group_id,
+        playerId: gm.player_id,
+        role: gm.role,
+        shareWithCoaches: gm.share_with_coaches !== 0,
+        shareWithPlayers: gm.share_with_players === 1,
+        shareComments: gm.share_comments !== 0,
+        updatedAt: gm.updated_at
+      });
+    });
+
+    const myPid = req.user?.playerId || '';
+    const isSuper = !!req.user?.isSuperAdmin;
+    const transversalGroups = groupsRows
+      .map(g => ({
+        id: g.id,
+        name: g.name,
+        type: g.type || 'national_team',
+        description: g.description || '',
+        color: g.color || '#f59e0b',
+        createdBy: g.created_by || undefined,
+        createdAt: g.created_at,
+        members: groupMembersMap[g.id] || []
+      }))
+      .filter(g => isSuper || (myPid && g.members.some(m => m.playerId === myPid)));
+
+    let accessRequests = [];
+    if (req.user) {
+      const adminClubIds = new Set(
+        clubMemberships
+          .filter(m => m.playerId === myPid && m.role === 'admin')
+          .map(m => m.clubId)
+      );
+      if (req.user.role === 'admin' && adminClubIds.size === 0) {
+        adminClubIds.add('club_lagny');
+      }
+      const reqRows = await db.all('SELECT * FROM event_access_requests ORDER BY created_at DESC LIMIT 200');
+      accessRequests = reqRows
+        .filter(r => isSuper || r.player_id === myPid || adminClubIds.has(r.club_id))
+        .map(r => ({
+          id: r.id,
+          clubId: r.club_id,
+          eventId: r.event_id || undefined,
+          playerId: r.player_id,
+          message: r.message || '',
+          status: r.status,
+          reviewedBy: r.reviewed_by || undefined,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+    }
+
     res.json({
-      data: { events, players, teams, matchs: activeMatches },
+      data: { events, players, teams, matchs: activeMatches, clubs, clubMemberships, transversalGroups, accessRequests },
       trash: { events: trashEvents, players: trashPlayers, teams: trashTeams, matchs: trashMatches },
       serverVersion: SERVER_VERSION
     });
@@ -3621,12 +3703,13 @@ app.post('/api/teams', authenticateToken, async (req, res) => {
   const db = await getDb();
   try {
     await db.run(`
-      INSERT INTO teams (id_equipe, name, stats_2d, is_deleted)
-      VALUES (?, ?, ?, 0)
+      INSERT INTO teams (id_equipe, name, stats_2d, club_id, is_deleted)
+      VALUES (?, ?, ?, ?, 0)
     `, [
       t.id_equipe,
       t.name,
-      t.stats2d ? JSON.stringify(t.stats2d) : null
+      t.stats2d ? JSON.stringify(t.stats2d) : null,
+      t.clubId || 'club_lagny'
     ]);
 
     for (const pid of (t.players || [])) {
@@ -3713,19 +3796,29 @@ app.post('/api/teams/:id/restore', authenticateToken, async (req, res) => {
 // 5. Event CRUD Endpoints
 app.post('/api/events', authenticateToken, async (req, res) => {
   const e = req.body;
-  if (req.user.role !== 'admin' && (e.scope === 'club' || !e.scope)) {
-    return res.status(403).json({ error: "Seuls les administrateurs peuvent créer des événements Club." });
-  }
   const db = await getDb();
+  const targetClubId = e.clubId || 'club_lagny';
+  let isClubAdmin = req.user.role === 'admin' || !!req.user.isSuperAdmin;
+  if (!isClubAdmin && req.user.playerId) {
+    const cm = await db.get(
+      "SELECT role FROM club_memberships WHERE club_id = ? AND player_id = ?",
+      [targetClubId, req.user.playerId]
+    );
+    if (cm && cm.role === 'admin') isClubAdmin = true;
+  }
+  if (!isClubAdmin && (e.scope === 'club' || !e.scope)) {
+    return res.status(403).json({ error: "Seuls les administrateurs du club peuvent créer des événements Club." });
+  }
   try {
     await db.run(`
       INSERT INTO events (
         id, date, date_end, start_time, end_time, type, description, categorie, lieu, lieu_link,
         id_equipe_convie, recurrence, recurrence_count, recurrence_end_date, commentaire, 
         video_link, video_category, video_visibility_type, video_team_id, video_user_ids, nb_matchs, matchs_duration_sum, scope, team_id, is_canceled, is_deleted, training_teams,
-        creator_id, visibility_type, visibility_user_ids, series_id, guest_players, effort_duration, teams_locked, allow_team_generation
+        creator_id, visibility_type, visibility_user_ids, series_id, guest_players, effort_duration, teams_locked, allow_team_generation,
+        club_id, group_id, open_to_guests, guest_capacity
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       e.id,
       e.date,
@@ -3760,7 +3853,11 @@ app.post('/api/events', authenticateToken, async (req, res) => {
       e.guestPlayers ? JSON.stringify(e.guestPlayers) : null,
       e.effortDuration !== undefined ? e.effortDuration : null,
       e.teams_locked || 0,
-      e.allowTeamGeneration === false ? 0 : 1
+      e.allowTeamGeneration === false ? 0 : 1,
+      targetClubId,
+      e.groupId || null,
+      e.openToGuests ? 1 : 0,
+      e.guestCapacity !== undefined && e.guestCapacity !== null ? Number(e.guestCapacity) : null
     ]);
 
     if (e.trainingTeams && Array.isArray(e.trainingTeams)) {
@@ -3958,7 +4055,8 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
             categorie = ?, lieu = ?, lieu_link = ?, id_equipe_convie = ?, recurrence = ?, recurrence_count = ?, 
             recurrence_end_date = ?, commentaire = ?, video_link = ?, video_category = ?, video_visibility_type = ?, video_team_id = ?, video_user_ids = ?, nb_matchs = ?, matchs_duration_sum = ?,
             scope = ?, team_id = ?, is_canceled = ?, training_teams = ?,
-            creator_id = ?, visibility_type = ?, visibility_user_ids = ?, series_id = ?, guest_players = ?, effort_duration = ?, teams_locked = ?, allow_team_generation = ?
+            creator_id = ?, visibility_type = ?, visibility_user_ids = ?, series_id = ?, guest_players = ?, effort_duration = ?, teams_locked = ?, allow_team_generation = ?,
+            club_id = ?, group_id = ?, open_to_guests = ?, guest_capacity = ?
         WHERE id = ?
       `, [
       e.date,
@@ -3996,6 +4094,10 @@ app.put('/api/events/:id', authenticateToken, async (req, res) => {
       e.allowTeamGeneration !== undefined
         ? (e.allowTeamGeneration === false ? 0 : 1)
         : (oldEvent && oldEvent.allow_team_generation !== undefined ? oldEvent.allow_team_generation : 1),
+      e.clubId || (oldEvent && oldEvent.club_id) || 'club_lagny',
+      e.groupId !== undefined ? (e.groupId || null) : (oldEvent ? oldEvent.group_id : null),
+      e.openToGuests !== undefined ? (e.openToGuests ? 1 : 0) : (oldEvent ? (oldEvent.open_to_guests || 0) : 0),
+      e.guestCapacity !== undefined ? (e.guestCapacity !== null ? Number(e.guestCapacity) : null) : (oldEvent ? oldEvent.guest_capacity : null),
       id
     ]);
 
@@ -4964,6 +5066,442 @@ app.post('/api/notebook/bulk-import', authenticateNotebookOrApiKey, async (req, 
     });
   } catch (error) {
     console.error('Erreur bulk-import notebook:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ============================================================================
+// MULTI-CLUBS, ACCÈS EXTÉRIEURS & GROUPES TRANSVERSES (EX: ÉQUIPE DE FRANCE)
+// ============================================================================
+
+async function isClubAdminUser(db, user, clubId) {
+  if (!user) return false;
+  if (user.isSuperAdmin) return true;
+  if (user.role === 'admin' && clubId === 'club_lagny') return true;
+  if (!user.playerId) return false;
+  const row = await db.get(
+    "SELECT role FROM club_memberships WHERE club_id = ? AND player_id = ?",
+    [clubId, user.playerId]
+  );
+  return !!(row && row.role === 'admin');
+}
+
+// 1. Créer un nouveau club (Super-Admin uniquement) et éventuellement nommer son premier admin
+app.post('/api/clubs', authenticateToken, async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ error: "Seul le super-administrateur peut créer un nouveau club." });
+  }
+  const { name, description, color, adminPlayerId } = req.body || {};
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: "Le nom du club est requis." });
+  }
+  const db = await getDb();
+  try {
+    const cleanName = String(name).trim();
+    const baseSlug = cleanName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'club';
+    let slug = baseSlug;
+    let suffix = 1;
+    while (await db.get('SELECT id FROM clubs WHERE slug = ?', [slug])) {
+      suffix++;
+      slug = `${baseSlug}-${suffix}`;
+    }
+    const id = `club_${slug}_${Date.now().toString(36)}`;
+    const nowTs = Date.now();
+    await db.run(
+      `INSERT INTO clubs (id, name, slug, description, color, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, cleanName, slug, (description || '').trim(), color || '#3b82f6', req.user.id, nowTs]
+    );
+    if (adminPlayerId) {
+      await db.run(
+        `INSERT OR REPLACE INTO club_memberships (club_id, player_id, role, created_at)
+         VALUES (?, ?, 'admin', ?)`,
+        [id, String(adminPlayerId), nowTs]
+      );
+    }
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true, club: { id, name: cleanName, slug, description: (description || '').trim(), color: color || '#3b82f6', createdAt: nowTs } });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 2. Modifier un club (Super-Admin ou Admin du club)
+app.put('/api/clubs/:id', authenticateToken, async (req, res) => {
+  const { id } = req.params;
+  const db = await getDb();
+  if (!(await isClubAdminUser(db, req.user, id))) {
+    return res.status(403).json({ error: "Accès refusé (admin du club requis)." });
+  }
+  const { name, description, color } = req.body || {};
+  try {
+    await db.run(
+      `UPDATE clubs SET name = COALESCE(?, name), description = COALESCE(?, description), color = COALESCE(?, color) WHERE id = ?`,
+      [name ? String(name).trim() : null, description !== undefined ? String(description).trim() : null, color || null, id]
+    );
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 3. Ajouter / modifier un membre dans un club (seul Super-Admin peut nommer 'admin')
+app.post('/api/clubs/:id/members', authenticateToken, async (req, res) => {
+  const { id } = req.params;
+  const { playerId, role, setAsPrimary } = req.body || {};
+  const db = await getDb();
+  if (!(await isClubAdminUser(db, req.user, id))) {
+    return res.status(403).json({ error: "Accès refusé (admin du club requis)." });
+  }
+  if (!playerId) return res.status(400).json({ error: "playerId requis." });
+  const targetRole = ['admin', 'coach', 'player', 'guest'].includes(role) ? role : 'player';
+  if (targetRole === 'admin' && !req.user.isSuperAdmin) {
+    return res.status(403).json({ error: "Seul le super-administrateur peut nommer un administrateur de club." });
+  }
+  try {
+    await db.run(
+      `INSERT OR REPLACE INTO club_memberships (club_id, player_id, role, created_at) VALUES (?, ?, ?, ?)`,
+      [id, String(playerId), targetRole, Date.now()]
+    );
+    if (setAsPrimary) {
+      await db.run('UPDATE players SET primary_club_id = ? WHERE id = ?', [id, String(playerId)]);
+    }
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/clubs/:id/members/:playerId', authenticateToken, async (req, res) => {
+  const { id, playerId } = req.params;
+  const db = await getDb();
+  if (!(await isClubAdminUser(db, req.user, id))) {
+    return res.status(403).json({ error: "Accès refusé." });
+  }
+  try {
+    await db.run('DELETE FROM club_memberships WHERE club_id = ? AND player_id = ?', [id, playerId]);
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 4. Demandes d'accès aux séances d'un autre club (ouvertes ou fermées)
+app.post('/api/access-requests', authenticateToken, async (req, res) => {
+  const { clubId, eventId, message } = req.body || {};
+  if (!req.user?.playerId) {
+    return res.status(400).json({ error: "Votre compte doit être lié à un profil joueur." });
+  }
+  if (!clubId) return res.status(400).json({ error: "clubId requis." });
+  const db = await getDb();
+  try {
+    const id = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const nowTs = Date.now();
+    await db.run(
+      `INSERT INTO event_access_requests (id, club_id, event_id, player_id, message, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      [id, String(clubId), eventId ? String(eventId) : null, req.user.playerId, (message || '').trim(), nowTs, nowTs]
+    );
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true, id });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/access-requests/:id', authenticateToken, async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body || {};
+  if (!['approved', 'rejected'].includes(status)) {
+    return res.status(400).json({ error: "Statut invalide (approved ou rejected)." });
+  }
+  const db = await getDb();
+  try {
+    const existing = await db.get('SELECT * FROM event_access_requests WHERE id = ?', [id]);
+    if (!existing) return res.status(404).json({ error: "Demande introuvable." });
+    if (!(await isClubAdminUser(db, req.user, existing.club_id))) {
+      return res.status(403).json({ error: "Seul un administrateur de ce club peut traiter cette demande." });
+    }
+    const nowTs = Date.now();
+    await db.run(
+      `UPDATE event_access_requests SET status = ?, reviewed_by = ?, updated_at = ? WHERE id = ?`,
+      [status, req.user.id, nowTs, id]
+    );
+    if (status === 'approved') {
+      // Accès approuvé : ajouter le joueur en tant qu'invité autorisé du club s'il n'est pas déjà membre
+      const curMem = await db.get(
+        'SELECT role FROM club_memberships WHERE club_id = ? AND player_id = ?',
+        [existing.club_id, existing.player_id]
+      );
+      if (!curMem) {
+        await db.run(
+          `INSERT INTO club_memberships (club_id, player_id, role, created_at) VALUES (?, ?, 'guest', ?)`,
+          [existing.club_id, existing.player_id, nowTs]
+        );
+      }
+      // Si la demande portait sur une séance précise, ouvrir aussi la séance au joueur en le pré-inscrivant si besoin
+      if (existing.event_id) {
+        await db.run(
+          `INSERT OR IGNORE INTO event_attendees (event_id, player_id, minutes_retard, attendance)
+           VALUES (?, ?, 0, 'present')`,
+          [existing.event_id, existing.player_id]
+        );
+      }
+    }
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 5. Groupes transverses (Équipe de France, sélections régionales, collectifs multi-clubs)
+app.post('/api/groups', authenticateToken, async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ error: "Seul le super-administrateur peut créer un groupe transverse." });
+  }
+  const { name, type, description, color, coachIds, playerIds } = req.body || {};
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: "Le nom du groupe est requis." });
+  }
+  const db = await getDb();
+  try {
+    const id = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const nowTs = Date.now();
+    await db.run(
+      `INSERT INTO transversal_groups (id, name, type, description, color, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, String(name).trim(), type || 'national_team', (description || '').trim(), color || '#f59e0b', req.user.id, nowTs]
+    );
+    const uniqueCoaches = Array.from(new Set((coachIds || []).map(String).filter(Boolean)));
+    const uniquePlayers = Array.from(new Set((playerIds || []).map(String).filter(Boolean)));
+    for (const cid of uniqueCoaches) {
+      await db.run(
+        `INSERT OR REPLACE INTO transversal_group_members (group_id, player_id, role, share_with_coaches, share_with_players, share_comments, updated_at)
+         VALUES (?, ?, 'coach', 1, 0, 1, ?)`,
+        [id, cid, nowTs]
+      );
+    }
+    for (const pid of uniquePlayers) {
+      if (uniqueCoaches.includes(pid)) continue;
+      await db.run(
+        `INSERT OR REPLACE INTO transversal_group_members (group_id, player_id, role, share_with_coaches, share_with_players, share_comments, updated_at)
+         VALUES (?, ?, 'player', 1, 0, 1, ?)`,
+        [id, pid, nowTs]
+      );
+    }
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true, id });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/groups/:id', authenticateToken, async (req, res) => {
+  const { id } = req.params;
+  const db = await getDb();
+  const isCoachOfGroup = req.user?.playerId
+    ? !!(await db.get(
+        "SELECT 1 FROM transversal_group_members WHERE group_id = ? AND player_id = ? AND role = 'coach'",
+        [id, req.user.playerId]
+      ))
+    : false;
+  if (!req.user?.isSuperAdmin && !isCoachOfGroup) {
+    return res.status(403).json({ error: "Accès refusé (coach du groupe ou super-admin requis)." });
+  }
+  const { name, description, color, coachIds, playerIds } = req.body || {};
+  try {
+    const nowTs = Date.now();
+    await db.run(
+      `UPDATE transversal_groups SET name = COALESCE(?, name), description = COALESCE(?, description), color = COALESCE(?, color) WHERE id = ?`,
+      [name ? String(name).trim() : null, description !== undefined ? String(description).trim() : null, color || null, id]
+    );
+    if (Array.isArray(coachIds) || Array.isArray(playerIds)) {
+      const existingMembers = await db.all('SELECT * FROM transversal_group_members WHERE group_id = ?', [id]);
+      const prefsByPid = new Map(existingMembers.map(m => [m.player_id, m]));
+      const nextCoaches = new Set((coachIds || []).map(String).filter(Boolean));
+      const nextPlayers = new Set((playerIds || []).map(String).filter(Boolean));
+      const allNext = new Set([...nextCoaches, ...nextPlayers]);
+      for (const em of existingMembers) {
+        if (!allNext.has(em.player_id)) {
+          await db.run('DELETE FROM transversal_group_members WHERE group_id = ? AND player_id = ?', [id, em.player_id]);
+        }
+      }
+      for (const pid of allNext) {
+        const role = nextCoaches.has(pid) ? 'coach' : 'player';
+        const prev = prefsByPid.get(pid);
+        await db.run(
+          `INSERT OR REPLACE INTO transversal_group_members (group_id, player_id, role, share_with_coaches, share_with_players, share_comments, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            pid,
+            role,
+            prev ? prev.share_with_coaches : 1,
+            prev ? prev.share_with_players : 0,
+            prev ? prev.share_comments : 1,
+            nowTs
+          ]
+        );
+      }
+    }
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/groups/:id', authenticateToken, async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ error: "Seul le super-administrateur peut supprimer un groupe transverse." });
+  }
+  const db = await getDb();
+  try {
+    await db.run('DELETE FROM transversal_groups WHERE id = ?', [req.params.id]);
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 6. Préférences de confidentialité d'un joueur dans un groupe transverse (ex: Équipe de France)
+app.put('/api/groups/:id/sharing', authenticateToken, async (req, res) => {
+  const { id } = req.params;
+  if (!req.user?.playerId) {
+    return res.status(400).json({ error: "Profil joueur introuvable." });
+  }
+  const { shareWithCoaches, shareWithPlayers, shareComments } = req.body || {};
+  const db = await getDb();
+  try {
+    const member = await db.get(
+      'SELECT * FROM transversal_group_members WHERE group_id = ? AND player_id = ?',
+      [id, req.user.playerId]
+    );
+    if (!member) {
+      return res.status(403).json({ error: "Vous n'êtes pas membre de ce groupe." });
+    }
+    await db.run(
+      `UPDATE transversal_group_members
+       SET share_with_coaches = ?, share_with_players = ?, share_comments = ?, updated_at = ?
+       WHERE group_id = ? AND player_id = ?`,
+      [
+        shareWithCoaches !== undefined ? (shareWithCoaches ? 1 : 0) : member.share_with_coaches,
+        shareWithPlayers !== undefined ? (shareWithPlayers ? 1 : 0) : member.share_with_players,
+        shareComments !== undefined ? (shareComments ? 1 : 0) : member.share_comments,
+        Date.now(),
+        id,
+        req.user.playerId
+      ]
+    );
+    broadcastSSE({ type: 'DATA_UPDATED' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 7. Export CSV global d'un groupe transverse (remplace le Google Form hebdo des coachs Équipe de France)
+app.get('/api/groups/:id/export-csv', authenticateToken, async (req, res) => {
+  const { id } = req.params;
+  const { startDate, endDate } = req.query;
+  const db = await getDb();
+  try {
+    const group = await db.get('SELECT * FROM transversal_groups WHERE id = ?', [id]);
+    if (!group) return res.status(404).json({ error: 'Groupe introuvable.' });
+
+    const isCoach = req.user?.playerId
+      ? !!(await db.get(
+          "SELECT 1 FROM transversal_group_members WHERE group_id = ? AND player_id = ? AND role = 'coach'",
+          [id, req.user.playerId]
+        ))
+      : false;
+    if (!req.user?.isSuperAdmin && !isCoach) {
+      return res.status(403).json({ error: "Seuls les coachs du groupe peuvent exporter le récapitulatif global." });
+    }
+
+    const members = await db.all(`
+      SELECT gm.*, p.first_name, p.last_name, c.name AS club_name
+      FROM transversal_group_members gm
+      JOIN players p ON p.id = gm.player_id
+      LEFT JOIN clubs c ON c.id = p.primary_club_id
+      WHERE gm.group_id = ? AND p.is_deleted = 0
+      ORDER BY p.first_name ASC
+    `, [id]);
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const effStart = startDate ? String(startDate) : new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10);
+    const effEnd = endDate ? String(endDate) : todayIso;
+
+    const events = await db.all(
+      `SELECT * FROM events WHERE is_deleted = 0 AND is_canceled = 0 AND date >= ? AND date <= ? ORDER BY date DESC`,
+      [effStart, effEnd]
+    );
+    const attendees = await db.all(`SELECT * FROM event_attendees WHERE attendance = 'present'`);
+    const nbEntries = await db.all(
+      `SELECT * FROM training_notebook_entries WHERE date >= ? AND date <= ? ORDER BY date DESC`,
+      [effStart, effEnd]
+    );
+    const attByEv = new Map();
+    attendees.forEach(a => {
+      if (!attByEv.has(a.event_id)) attByEv.set(a.event_id, []);
+      attByEv.get(a.event_id).push(a);
+    });
+    const metaByKey = new Map(nbEntries.map(n => [n.id, n]));
+
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      ['Joueur', 'Club', 'Partage Coach', 'Date', 'Activité', 'Durée (min)', 'Intensité (/10)', 'Commentaire'].map(esc).join(';')
+    ];
+
+    const parseDur = (start, end) => {
+      if (!start || !end) return 60;
+      const [h1, m1] = String(start).replace('h', ':').split(':').map(Number);
+      const [h2, m2] = String(end).replace('h', ':').split(':').map(Number);
+      if ([h1, m1, h2, m2].some(isNaN)) return 60;
+      let d = (h2 * 60 + m2) - (h1 * 60 + m1);
+      if (d < 0) d += 1440;
+      return d;
+    };
+
+    for (const m of members) {
+      const fullName = `${m.first_name} ${m.last_name || ''}`.trim();
+      if (m.share_with_coaches === 0) {
+        csvLines.push([fullName, m.club_name || 'Lagny', 'Non partagé', '', '', '', '', 'Partage désactivé par le joueur'].map(esc).join(';'));
+        continue;
+      }
+      for (const ev of events) {
+        const att = (attByEv.get(ev.id) || []).find(a => a.player_id === m.player_id);
+        if (!att) continue;
+        const meta = metaByKey.get(`meta_${m.player_id}_${ev.id}`);
+        const baseDur = ev.effort_duration !== null && ev.effort_duration !== undefined ? ev.effort_duration : parseDur(ev.start_time, ev.end_time);
+        const missed = att.departure_time ? parseDur(att.departure_time, ev.end_time) : 0;
+        const dur = Math.max(0, baseDur - (att.minutes_retard || 0) - missed);
+        const intensity = meta?.intensity !== undefined ? meta.intensity : 7;
+        const comment = m.share_comments ? (meta?.comment || ev.commentaire || '') : '';
+        csvLines.push([fullName, m.club_name || 'Lagny', 'Oui', ev.date, ev.type, dur, intensity, comment].map(esc).join(';'));
+      }
+      for (const nb of nbEntries) {
+        if (nb.id.startsWith('meta_') || nb.player_id !== m.player_id) continue;
+        const comment = m.share_comments ? (nb.comment || '') : '';
+        csvLines.push([fullName, m.club_name || 'Lagny', 'Oui', nb.date, nb.activity, nb.duration, nb.intensity, comment].map(esc).join(';'));
+      }
+    }
+
+    const safeFile = group.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="Recap_${safeFile}_${effStart}_au_${effEnd}.csv"`);
+    res.send('\uFEFF' + csvLines.join('\n'));
+  } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
