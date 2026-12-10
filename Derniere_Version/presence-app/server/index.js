@@ -19,7 +19,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const port = 3001;
+const port = Number(process.env.PORT) || 3001;
 const SERVER_VERSION = process.env.BUILD_VERSION || Date.now().toString();
 
 // Finding securite #5 (corrige le 18/07/2026) : AVANT, ce secret retombait sur un
@@ -72,12 +72,13 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '365d';
 // same-origin et ne passent jamais par cette verification CORS.
 const allowedOrigins = [
   'https://presence.baranton.com',
+  'https://beta.presence.baranton.com',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:5174',
   'http://127.0.0.1:5174'
 ];
-const lanOriginRegex = /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)\d+\.\d+:(5173|5174|3001)$/;
+const lanOriginRegex = /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)\d+\.\d+:(5173|5174|3001|3002)$/;
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin || allowedOrigins.includes(origin) || lanOriginRegex.test(origin)) {
@@ -5567,8 +5568,8 @@ app.listen(port, () => {
 // BACKGROUND WORKER (CRON)
 // ==========================================
 cron.schedule('* * * * *', async () => {
-  if (process.env.NODE_ENV !== 'production') {
-    return; // Eviter d'envoyer des notifications push en double depuis le serveur de dev local
+  if (process.env.NODE_ENV !== 'production' || process.env.DISABLE_PUSH_CRON === 'true') {
+    return; // Eviter d'envoyer des notifications push en double depuis le serveur de dev local ou la beta
   }
   try {
     const db = await getDb();

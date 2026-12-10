@@ -1,0 +1,142 @@
+====================================================
+  GUIDE DE DÉPLOIEMENT BÊTA — beta.presence.baranton.com
+====================================================
+
+Cette procédure déploie la branche `feat/multi-club-groups`
+dans un dossier séparé `/srv/presence-beta` sur le port 3002,
+avec une COPIE indépendante de la base de données de prod.
+→ Aucun risque d'impacter https://presence.baranton.com.
+
+
+----------------------------------------------------
+ÉTAPE 0 — Sur OVH (une seule fois)
+----------------------------------------------------
+1. Espace client OVH → Noms de domaine → baranton.com → Zone DNS
+2. Cliquer sur "Ajouter une entrée" → Type : CNAME
+   - Sous-domaine : beta.presence
+   - Cible        : presence.baranton.com.
+   - TTL          : par défaut
+3. Valider et attendre 5 à 15 minutes la propagation DNS.
+
+
+----------------------------------------------------
+ÉTAPE 1 — Sur le Mac : créer l'archive zip de la bêta
+----------------------------------------------------
+Se placer dans le dossier multi-club :
+  cd ~/Documents/Code/Presence-multi-club/Derniere_Version
+
+Zipper en excluant node_modules, .vite, dist et les .db locales :
+  rm -f presence-beta.zip
+  zip -r presence-beta.zip presence-app -x "*/node_modules/*" "*/.vite/*" "*/dist/*" "*.db" "*.db-wal" "*.db-shm" "*.sqlite" "*/backups/*"
+
+
+----------------------------------------------------
+ÉTAPE 2 — Transférer l'archive vers le XPS
+----------------------------------------------------
+  ssh kaelig@192.168.1.35 "mkdir -p /srv/presence-beta"
+  scp presence-beta.zip kaelig@192.168.1.35:/srv/presence-beta/
+
+
+----------------------------------------------------
+ÉTAPE 3 — Se connecter au XPS en SSH et installer
+----------------------------------------------------
+  ssh kaelig@192.168.1.35
+  cd /srv/presence-beta
+
+Dézipper dans un dossier temporaire "maj" :
+  rm -rf maj && unzip presence-beta.zip -d maj
+  cd /srv/presence-beta/maj/presence-app/server && npm install
+  cd /srv/presence-beta/maj/presence-app/webapp && npm install && npm run build
+  cd /srv/presence-beta
+
+
+----------------------------------------------------
+ÉTAPE 4 — PREMIÈRE INSTALLATION (copie de la DB + .env + PM2)
+----------------------------------------------------
+(À faire uniquement la première fois. Pour les MAJ suivantes, voir ÉTAPE 7.)
+
+1. Mettre en place les dossiers :
+  mv maj/presence-app/server .
+  mv maj/presence-app/webapp .
+  rm -rf maj
+
+2. Copier la base de données de prod à chaud (sans couper la prod) :
+  sqlite3 /srv/presence/server/database.db ".backup '/srv/presence-beta/server/database.db'"
+
+   (Si `sqlite3` n'est pas installé : `sudo apt install -y sqlite3`)
+
+3. Créer le fichier `.env` de la bêta à partir de celui de la prod :
+  cp /srv/presence/server/.env /srv/presence-beta/server/.env
+  printf "\nPORT=3002\nDISABLE_PUSH_CRON=true\n" >> /srv/presence-beta/server/.env
+
+4. Lancer le serveur bêta avec PM2 :
+  cd /srv/presence-beta/server
+  pm2 start index.js --name presence-beta
+  pm2 save
+  pm2 logs presence-beta --lines 20
+
+  → On doit voir : "Presence Server listening at http://localhost:3002"
+
+
+----------------------------------------------------
+ÉTAPE 5 — Configurer Nginx (une seule fois)
+----------------------------------------------------
+Créer le fichier de configuration Nginx :
+  sudo tee /etc/nginx/sites-available/presence-beta > /dev/null <<'EOF'
+server {
+    listen 80;
+    server_name beta.presence.baranton.com;
+    client_max_body_size 100M;
+
+    location / {
+        proxy_pass http://localhost:3002;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+}
+EOF
+
+Activer le site et recharger Nginx :
+  sudo ln -sf /etc/nginx/sites-available/presence-beta /etc/nginx/sites-enabled/presence-beta
+  sudo nginx -t && sudo systemctl reload nginx
+
+
+----------------------------------------------------
+ÉTAPE 6 — Activer HTTPS avec Certbot (une seule fois)
+----------------------------------------------------
+  sudo certbot --nginx -d beta.presence.baranton.com
+
+→ Le site bêta est en ligne sur https://beta.presence.baranton.com !
+
+
+----------------------------------------------------
+ÉTAPE 7 — Mettre à jour la bêta plus tard (MAJ rapides)
+----------------------------------------------------
+Après les étapes 1, 2 et 3 :
+  cd /srv/presence-beta
+  pm2 stop presence-beta
+  mv server/*.db* server/*.sqlite* maj/presence-app/server/ 2>/dev/null || true
+  mv server/backups maj/presence-app/server/ 2>/dev/null || true
+  mv server/bug_reports maj/presence-app/server/ 2>/dev/null || true
+  mv server/.env maj/presence-app/server/ 2>/dev/null || true
+  rm -rf server webapp
+  mv maj/presence-app/server .
+  mv maj/presence-app/webapp .
+  rm -rf maj
+  pm2 start presence-beta
+
+
+----------------------------------------------------
+BONUS — Rafraîchir la DB bêta depuis la prod
+----------------------------------------------------
+Si tu veux repartir d'une copie fraîche de la base de prod :
+  pm2 stop presence-beta
+  rm -f /srv/presence-beta/server/database.db*
+  sqlite3 /srv/presence/server/database.db ".backup '/srv/presence-beta/server/database.db'"
+  pm2 start presence-beta
