@@ -7,7 +7,8 @@ import type {
   TeamData,
   MatchData,
   InAppNotification,
-  ActiveSpace
+  ActiveSpace,
+  TimelineDisplayPrefs
 } from '../types';
 import { useAuth } from './AuthContext';
 import { parseLocalDateTime } from '../utils/dateUtils';
@@ -68,6 +69,9 @@ interface DataContextType {
   // Multi-clubs, accès extérieurs & groupes transverses (Équipe de France)
   activeSpace: ActiveSpace;
   setActiveSpace: (space: ActiveSpace) => void;
+  timelineDisplayPrefs: TimelineDisplayPrefs;
+  setTimelineDisplayPrefs: (next: TimelineDisplayPrefs | ((prev: TimelineDisplayPrefs) => TimelineDisplayPrefs)) => void;
+  resetTimelineDisplayPrefs: () => void;
   reloadData: () => Promise<void>;
   createClub: (payload: { name: string; description?: string; color?: string; adminPlayerId?: string }) => Promise<any>;
   addClubMember: (clubId: string, payload: { playerId: string; role: 'admin' | 'coach' | 'player' | 'guest'; setAsPrimary?: boolean }) => Promise<void>;
@@ -219,7 +223,43 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       localStorage.setItem('presence_active_space', JSON.stringify(space));
     } catch {}
   };
+
   const { token, user } = useAuth();
+  const timelinePrefsKey = `presence_timeline_prefs_${user?.id || 'anon'}`;
+  const [timelineDisplayPrefs, setTimelineDisplayPrefsState] = useState<TimelineDisplayPrefs>(() => {
+    try {
+      const saved = localStorage.getItem(`presence_timeline_prefs_${user?.id || 'anon'}`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(timelinePrefsKey);
+      setTimelineDisplayPrefsState(saved ? JSON.parse(saved) : {});
+    } catch {
+      setTimelineDisplayPrefsState({});
+    }
+  }, [timelinePrefsKey]);
+
+  const setTimelineDisplayPrefs = (next: TimelineDisplayPrefs | ((prev: TimelineDisplayPrefs) => TimelineDisplayPrefs)) => {
+    setTimelineDisplayPrefsState(prev => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      try {
+        localStorage.setItem(timelinePrefsKey, JSON.stringify(resolved));
+      } catch {}
+      return resolved;
+    });
+  };
+
+  const resetTimelineDisplayPrefs = () => {
+    setTimelineDisplayPrefsState({});
+    try {
+      localStorage.removeItem(timelinePrefsKey);
+    } catch {}
+  };
 
   const updateTimeouts = useRef<{ [key: string]: ReturnType<typeof setTimeout> }>({});
   const pendingUpdates = useRef<{ [key: string]: { event: EventData, updateSeries?: boolean } }>({});
@@ -1366,6 +1406,9 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       anonymousOnlineCount,
       activeSpace,
       setActiveSpace,
+      timelineDisplayPrefs,
+      setTimelineDisplayPrefs,
+      resetTimelineDisplayPrefs,
       reloadData: loadData,
       createClub: async (payload) => {
         const res = await fetchWithAuth(`${API_URL}/clubs`, {

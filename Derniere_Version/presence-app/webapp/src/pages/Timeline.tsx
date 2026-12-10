@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { EventCard } from '../components/EventCard';
 import { EventDetailModal } from '../components/EventDetailModal';
 import { TimelineScrubber } from '../components/TimelineScrubber';
 import { OnlineBadge } from '../components/OnlineBadge';
+import { buildTimelineSourceDescriptors } from '../components/TimelineDisplaySettings';
 import { Plus, Film } from 'lucide-react';
 import type { EventData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -15,7 +16,7 @@ import { useSearchParams } from 'react-router-dom';
 export type TimelineViewMode = 'detailed' | 'compact' | 'no-series';
 
 export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: boolean }> = ({ tabProp, isActiveView = true }) => {
-  const { data, addEvent, updateEvent, deleteEvent, activeSpace, setActiveSpace } = useData();
+  const { data, addEvent, updateEvent, deleteEvent, activeSpace, timelineDisplayPrefs } = useData();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedEvent, setSelectedEvent] = useState<EventData | null>(null);
@@ -445,46 +446,161 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
     return eventEndDate < today;
   };
 
-  // Filtrer les événements par scope et par espace actif (club / séances ouvertes aux extérieurs)
+  // Filtrer les événements selon le tableau "Réglage affichage Timeline" (Paramètres)
+  // Par défaut : Timeline Club = events du club principal ; Timeline Hors Club = mes séances perso + celles des membres de mes équipes
+  const myPrimaryClubId = useMemo(() => {
+    const me = data.players.find(p => p.id === user?.playerId);
+    return me?.primaryClubId || 'club_lagny';
+  }, [data.players, user?.playerId]);
+
+  const { sources: timelineSources } = useMemo(
+    () => buildTimelineSourceDescriptors(data, user?.playerId || ''),
+    [data, user?.playerId]
+  );
+
+  const isSourceEnabledForCurrentTab = (key: string, defaultVal: boolean): boolean => {
+    const saved = timelineDisplayPrefs[key];
+    if (!saved) return defaultVal;
+    return activeTab === 'club' ? saved.club : saved.horsClub;
+  };
+
+  const myGuestApprovedClubIds = useMemo(() => {
+    const myPid = user?.playerId || '';
+    const set = new Set<string>();
+    (data.clubMemberships || []).forEach(m => {
+      if (m.playerId === myPid) set.add(m.clubId);
+    });
+    return set;
+  }, [data.clubMemberships, user?.playerId]);
+
   const filteredEvents = data.events.filter(ev => {
-    if (activeTab === 'club') {
-      if (ev.scope && ev.scope !== 'club') return false;
-      if (user && activeSpace.type === 'open_guests') {
-        const myPrimaryClub = data.players.find(p => p.id === user.playerId)?.primaryClubId || 'club_lagny';
-        return Boolean(ev.openToGuests) && (ev.clubId || 'club_lagny') !== myPrimaryClub;
+    // Visiteur non connecté : uniquement les événements club du club par défaut (vue compacte)
+    if (!user) {
+      return activeTab === 'club' && (!ev.scope || ev.scope === 'club') && (ev.clubId || 'club_lagny') === 'club_lagny';
+    }
+
+    const myPid = user.playerId || '';
+    const evClubId = ev.clubId || 'club_lagny';
+    const isClubEvent = !ev.scope || ev.scope === 'club';
+
+    if (isClubEvent) {
+      // 1. Événement de son propre club
+      if (evClubId === myPrimaryClubId) {
+        const src = timelineSources.find(s => s.key === `club_own:${myPrimaryClubId}`);
+        return isSourceEnabledForCurrentTab(
+          `club_own:${myPrimaryClubId}`,
+          activeTab === 'club' ? (src?.defaultClub ?? true) : (src?.defaultHorsClub ?? false)
+        );
       }
-      if (user && activeSpace.type === 'club') {
-        return (ev.clubId || 'club_lagny') === activeSpace.id;
+      // 2. Événement d'un autre club (ouvert aux extérieurs OU joueur invité/membre de ce club OU déjà présent)
+      const isAccessible =
+        Boolean(ev.openToGuests) ||
+        myGuestApprovedClubIds.has(evClubId) ||
+        Boolean(ev.joueursPresents?.includes(myPid)) ||
+        Boolean(user.isSuperAdmin);
+      if (!isAccessible) return false;
+      const src = timelineSources.find(s => s.key === `club_open:${evClubId}`);
+      return isSourceEnabledForCurrentTab(
+        `club_open:${evClubId}`,
+        activeTab === 'club' ? (src?.defaultClub ?? false) : (src?.defaultHorsClub ?? false)
+      );
+    }
+
+    // Événement individuel / Hors Club (scope === 'team')
+    // Respecter d'abord la confidentialité de la séance (sauf admin du même club / super-admin)
+    const canSeePrivate = (() => {
+      if (user.isSuperAdmin) return true;
+      if (user.role === 'admin' && evClubId === myPrimaryClubId) return true;
+      if (ev.creatorId && ev.creatorId === myPid) return true;
+      if (ev.visibilityType === 'me') return ev.creatorId === myPid;
+      if (ev.visibilityType === 'manual') return Boolean(ev.visibilityUserIds?.includes(myPid));
+      if (ev.visibilityType === 'coaches') {
+        return myTeams.some(t => ev.team_id?.split(',').includes(t.id_equipe) && t.coaches?.includes(myPid));
       }
-      return true;
-    } else {
-      // Pour les événements "Hors Club" (scope === 'team')
-      if (ev.scope !== 'team') return false;
-      
-      // Si l'utilisateur est admin, il voit tout
-      if (user?.role === 'admin') return true;
-      
-      // Si l'utilisateur est le créateur
-      if (ev.creatorId && ev.creatorId === user?.playerId) return true;
-      
-      // Filtrage selon la confidentialité
-      if (ev.visibilityType === 'club') return true;
       if (ev.visibilityType === 'team') {
         return myTeams.some(t => ev.team_id?.split(',').includes(t.id_equipe));
       }
-      if (ev.visibilityType === 'coaches') {
-        return myTeams.some(t => ev.team_id?.split(',').includes(t.id_equipe) && t.coaches?.includes(user?.playerId || ''));
+      return true;
+    })();
+    if (!canSeePrivate) return false;
+
+    const ownerPid = ev.creatorId || (ev.joueursPresents && ev.joueursPresents[0]) || '';
+
+    // 3a. Mes propres séances individuelles
+    if (ownerPid === myPid || ev.joueursPresents?.includes(myPid)) {
+      const srcSelf = timelineSources.find(s => s.key === 'ind_self');
+      if (
+        isSourceEnabledForCurrentTab(
+          'ind_self',
+          activeTab === 'club' ? (srcSelf?.defaultClub ?? false) : (srcSelf?.defaultHorsClub ?? true)
+        )
+      ) {
+        return true;
       }
-      if (ev.visibilityType === 'me') {
-        return ev.creatorId === user?.playerId;
-      }
-      if (ev.visibilityType === 'manual') {
-        return ev.visibilityUserIds?.includes(user?.playerId || '');
-      }
-      
-      // Rétrocompatibilité pour les anciens événements sans visibilityType
-      return myTeams.some(t => ev.team_id?.split(',').includes(t.id_equipe));
     }
+
+    // 3b. Séances individuelles des membres de chacune de mes équipes
+    for (const team of data.teams) {
+      if ((team.clubId || 'club_lagny') !== myPrimaryClubId) continue;
+      if (!team.players?.includes(myPid) && !team.coaches?.includes(myPid)) continue;
+      const key = `ind_team:${team.id_equipe}`;
+      const srcTeam = timelineSources.find(s => s.key === key);
+      if (
+        !isSourceEnabledForCurrentTab(
+          key,
+          activeTab === 'club' ? (srcTeam?.defaultClub ?? false) : (srcTeam?.defaultHorsClub ?? true)
+        )
+      ) {
+        continue;
+      }
+      const belongsToTeam =
+        ev.team_id?.split(',').includes(team.id_equipe) ||
+        team.players?.includes(ownerPid) ||
+        team.coaches?.includes(ownerPid) ||
+        (ev.joueursPresents || []).some(pid => team.players?.includes(pid) || team.coaches?.includes(pid));
+      if (belongsToTeam) return true;
+    }
+
+    // 3c. Séances individuelles de tout mon club
+    {
+      const key = `ind_club:${myPrimaryClubId}`;
+      const srcClubInd = timelineSources.find(s => s.key === key);
+      if (
+        isSourceEnabledForCurrentTab(
+          key,
+          activeTab === 'club' ? (srcClubInd?.defaultClub ?? false) : (srcClubInd?.defaultHorsClub ?? false)
+        )
+      ) {
+        const ownerPlayer = data.players.find(p => p.id === ownerPid);
+        if (evClubId === myPrimaryClubId || (ownerPlayer?.primaryClubId || 'club_lagny') === myPrimaryClubId) {
+          return true;
+        }
+      }
+    }
+
+    // 3d. Séances individuelles d'un groupe transverse (ex: Équipe de France U24M) avec respect du partage
+    for (const grp of data.transversalGroups || []) {
+      const myMem = grp.members.find(m => m.playerId === myPid);
+      if (!myMem && !user.isSuperAdmin) continue;
+      const key = `ind_group:${grp.id}`;
+      const srcGrp = timelineSources.find(s => s.key === key);
+      if (
+        !isSourceEnabledForCurrentTab(
+          key,
+          activeTab === 'club' ? (srcGrp?.defaultClub ?? false) : (srcGrp?.defaultHorsClub ?? false)
+        )
+      ) {
+        continue;
+      }
+      const ownerMem = grp.members.find(m => m.playerId === ownerPid);
+      if (ownerMem) {
+        const isViewerCoach = Boolean(user.isSuperAdmin) || myMem?.role === 'coach';
+        const allowed = ownerPid === myPid || (isViewerCoach ? ownerMem.shareWithCoaches : ownerMem.shareWithPlayers);
+        if (allowed) return true;
+      }
+    }
+
+    return false;
   });
 
   // Déterminer si un événement fait partie d'une série d'événements (récurrence ou seriesId)
@@ -1107,63 +1223,6 @@ export const Timeline: React.FC<{ tabProp?: 'club' | 'team', isActiveView?: bool
           <Film size={20} />
         </button>
       </div>
-
-      {/* Sélecteur rapide d'espace (Multi-clubs & Séances ouvertes aux extérieurs) */}
-      {user && activeTab === 'club' && ((data.clubs?.length || 0) > 1 || activeSpace.type !== 'club') && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            overflowX: 'auto',
-            paddingBottom: '10px',
-            marginBottom: '8px'
-          }}
-        >
-          {(data.clubs || []).map(club => {
-            const isSel = activeSpace.type === 'club' && activeSpace.id === club.id;
-            return (
-              <button
-                key={club.id}
-                type="button"
-                onClick={() => setActiveSpace({ type: 'club', id: club.id })}
-                style={{
-                  padding: '5px 11px',
-                  borderRadius: '999px',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  background: isSel ? (club.color || 'var(--primary-color)') : 'var(--surface-color)',
-                  color: isSel ? '#fff' : 'var(--text-secondary)',
-                  border: isSel ? '1px solid transparent' : '1px solid var(--surface-border)',
-                  margin: 0
-                }}
-              >
-                {club.name}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setActiveSpace({ type: 'open_guests', id: 'open_guests' })}
-            style={{
-              padding: '5px 11px',
-              borderRadius: '999px',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              background: activeSpace.type === 'open_guests' ? '#10b981' : 'var(--surface-color)',
-              color: activeSpace.type === 'open_guests' ? '#06281e' : '#10b981',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
-              margin: 0
-            }}
-          >
-            🌐 Séances ouvertes
-          </button>
-        </div>
-      )}
 
       {/* Hors Club Team Selector Removed */}
 

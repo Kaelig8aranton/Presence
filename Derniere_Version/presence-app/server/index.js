@@ -77,7 +77,15 @@ const allowedOrigins = [
   'http://localhost:5174',
   'http://127.0.0.1:5174'
 ];
-app.use(cors({ origin: allowedOrigins }));
+const lanOriginRegex = /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)\d+\.\d+:(5173|5174|3001)$/;
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin) || lanOriginRegex.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Origine non autorisée par CORS'));
+  }
+}));
 
 // Finding securite #8 (corrige le 18/07/2026) : AVANT, aucun en-tete de securite
 // n'etait pose (pas de helmet) -- X-Content-Type-Options, X-Frame-Options,
@@ -87,10 +95,12 @@ app.use(cors({ origin: allowedOrigins }));
 // restreint script-src a 'self', ce qui bloquerait le chargement du script
 // SheetJS depuis son CDN (cdn.sheetjs.com), utilise pour l'import des notes de
 // niveau (Parametres > Importer les notes). On desactive donc uniquement la
-// CSP -- tous les autres en-tetes (nosniff, anti-clickjacking, HSTS, etc.)
-// restent actifs. A affiner plus tard avec une CSP explicite autorisant ce
-// domaine si besoin d'un durcissement plus pousse.
-app.use(helmet({ contentSecurityPolicy: false }));
+// CSP -- tous les autres en-tetes (nosniff, anti-clickjacking, etc.)
+// restent actifs. HSTS uniquement en production HTTPS pour ne pas bloquer le dev LAN HTTP.
+app.use(helmet({
+  contentSecurityPolicy: false,
+  hsts: process.env.NODE_ENV === 'production'
+}));
 
 // Limite de payload JSON reduite (voir finding #8) : les appels API normaux de
 // l'appli (fiches joueurs, evenements, import des notes, rapports de bug avec
@@ -3732,6 +3742,10 @@ app.put('/api/teams/:id', authenticateToken, async (req, res) => {
   const db = await getDb();
   try {
     const oldTeam = await db.get('SELECT * FROM teams WHERE id_equipe = ?', [id]);
+    const targetClubId = (oldTeam && oldTeam.club_id) || t.clubId || 'club_lagny';
+    if (!(await isClubAdminUser(db, req.user, targetClubId))) {
+      return res.status(403).json({ error: "Seul un administrateur de ce club (ou super-admin) peut modifier cette équipe." });
+    }
     const oldPlayers = await db.all('SELECT player_id FROM player_teams WHERE team_id = ?', [id]);
     const oldCoaches = await db.all('SELECT coach_id FROM team_coaches WHERE team_id = ?', [id]);
     const oldVal = oldTeam ? {
@@ -3773,6 +3787,10 @@ app.delete('/api/teams/:id', authenticateToken, async (req, res) => {
   const db = await getDb();
   try {
     const oldTeam = await db.get('SELECT * FROM teams WHERE id_equipe = ?', [id]);
+    const targetClubId = (oldTeam && oldTeam.club_id) || 'club_lagny';
+    if (!(await isClubAdminUser(db, req.user, targetClubId))) {
+      return res.status(403).json({ error: "Seul un administrateur de ce club (ou super-admin) peut supprimer cette équipe." });
+    }
     await db.run("UPDATE teams SET is_deleted = 1, deleted_at = datetime('now') WHERE id_equipe = ?", [id]);
     await logAction(db, req.user.id, req.user.username, 'DELETE', 'team', id, oldTeam, null);
     res.json({ success: true });
@@ -5077,13 +5095,21 @@ app.post('/api/notebook/bulk-import', authenticateNotebookOrApiKey, async (req, 
 async function isClubAdminUser(db, user, clubId) {
   if (!user) return false;
   if (user.isSuperAdmin) return true;
+  if (user.playerId) {
+    const row = await db.get(
+      "SELECT role FROM club_memberships WHERE club_id = ? AND player_id = ?",
+      [clubId, user.playerId]
+    );
+    if (row && row.role === 'admin') return true;
+    // Un admin ordinaire (non super-admin) qui n'est admin que de son club ne doit pas avoir accès aux autres clubs
+    const anyAdminRow = await db.get(
+      "SELECT club_id FROM club_memberships WHERE player_id = ? AND role = 'admin' LIMIT 1",
+      [user.playerId]
+    );
+    if (anyAdminRow) return false;
+  }
   if (user.role === 'admin' && clubId === 'club_lagny') return true;
-  if (!user.playerId) return false;
-  const row = await db.get(
-    "SELECT role FROM club_memberships WHERE club_id = ? AND player_id = ?",
-    [clubId, user.playerId]
-  );
-  return !!(row && row.role === 'admin');
+  return false;
 }
 
 // 1. Créer un nouveau club (Super-Admin uniquement) et éventuellement nommer son premier admin

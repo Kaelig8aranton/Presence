@@ -10,9 +10,10 @@ import {
   Shield, History, Users, LogOut, KeyRound, Brain,
   ChevronLeft, ChevronRight, Smartphone, Palette, Bell, Database, Bug, Trash2, LogIn,
   Sparkles, MoveHorizontal, ExternalLink, ArrowRight, CheckCircle2, Activity,
-  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe, Search, Building2
+  X, UserCheck, ArrowUpDown, AlertTriangle, User, Eye, EyeOff, Globe, Search, Building2, SlidersHorizontal
 } from 'lucide-react';
 import { MultiClubGroupsManager } from '../components/MultiClubGroupsManager';
+import { TimelineDisplaySettings } from '../components/TimelineDisplaySettings';
 import { useLanguage, LANGUAGE_OPTIONS, type AppLanguage } from '../context/LanguageContext';
 import { ServerTrafficSection } from '../components/ServerTrafficSection';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
@@ -489,6 +490,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
 
   // Comptes utilisateurs triés par ordre alphabétique + recherche
   const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [dataManagementTab, setDataManagementTab] = useState<'players' | 'teams' | 'clubs'>('players');
   const sortedUsersList = useMemo(() => {
     return [...usersList].sort((a, b) => {
       const nameA = (a.username || a.first_name || '').toLowerCase();
@@ -2135,10 +2137,10 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
       visible: true
     },
     {
-      id: 'clubs_groups',
-      title: 'Clubs & Équipes transverses (EDF)',
-      subtitle: `${(data.clubs || []).length} club(s) • ${(data.transversalGroups || []).length} groupe(s) transverse(s) & accès extérieurs`,
-      icon: Building2,
+      id: 'timeline_display',
+      title: 'Réglage affichage Timeline',
+      subtitle: 'Choisir les clubs, équipes et séances affichés dans vos timelines',
+      icon: SlidersHorizontal,
       color: '#f59e0b',
       bgColor: 'rgba(245, 158, 11, 0.15)',
       visible: !!user
@@ -2740,10 +2742,10 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
             </div>
           )}
 
-          {/* 1.1 SECTION CLUBS & GROUPES TRANSVERSES (ÉQUIPE DE FRANCE) */}
-          {activeSection === 'clubs_groups' && user && (
+          {/* 1.1 SECTION RÉGLAGE AFFICHAGE TIMELINE */}
+          {activeSection === 'timeline_display' && user && (
             <div className="event-card" style={{ marginBottom: '16px' }}>
-              <MultiClubGroupsManager />
+              <TimelineDisplaySettings />
             </div>
           )}
 
@@ -3597,8 +3599,117 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
               )}
 
           {/* 6. SECTION GESTION DES DONNÉES */}
-          {activeSection === 'data_management' && (
+          {activeSection === 'data_management' && (() => {
+            const myPid = user?.playerId || '';
+            const isAnyClubAdmin = Boolean(
+              user?.isSuperAdmin ||
+              user?.role === 'admin' ||
+              (data.clubMemberships || []).some(m => m.playerId === myPid && m.role === 'admin')
+            );
+            const myAdminClubIds = new Set(
+              (data.clubMemberships || [])
+                .filter(m => m.playerId === myPid && m.role === 'admin')
+                .map(m => m.clubId)
+            );
+            if (user?.role === 'admin' && myAdminClubIds.size === 0) myAdminClubIds.add('club_lagny');
+            const visibleTeamsInDataTab = (data.teams || []).filter(
+              t => user?.isSuperAdmin || myAdminClubIds.has(t.clubId || 'club_lagny')
+            );
+            return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {isAnyClubAdmin && (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setDataManagementTab('players')}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      background: dataManagementTab === 'players' ? 'var(--primary-color)' : 'var(--surface-color)',
+                      color: dataManagementTab === 'players' ? '#fff' : 'var(--text-primary)',
+                      border: '1px solid var(--surface-border)',
+                      margin: 0
+                    }}
+                  >
+                    👤 Joueurs & Comptes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDataManagementTab('teams')}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      background: dataManagementTab === 'teams' ? 'var(--primary-color)' : 'var(--surface-color)',
+                      color: dataManagementTab === 'teams' ? '#fff' : 'var(--text-primary)',
+                      border: '1px solid var(--surface-border)',
+                      margin: 0
+                    }}
+                  >
+                    👥 Équipes ({visibleTeamsInDataTab.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDataManagementTab('clubs')}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      background: dataManagementTab === 'clubs' ? '#f59e0b' : 'var(--surface-color)',
+                      color: dataManagementTab === 'clubs' ? '#0f172a' : 'var(--text-primary)',
+                      border: '1px solid var(--surface-border)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      margin: 0
+                    }}
+                  >
+                    <Building2 size={15} /> Clubs & Équipes transverses (EDF)
+                  </button>
+                </div>
+              )}
+
+              {isAnyClubAdmin && dataManagementTab === 'clubs' && (
+                <div className="event-card">
+                  <MultiClubGroupsManager />
+                </div>
+              )}
+
+              {isAnyClubAdmin && dataManagementTab === 'teams' && (
+                <div className="event-card">
+                  <h3 style={{ fontSize: '1.1rem', margin: '0 0 12px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
+                    Équipes par club ({visibleTeamsInDataTab.length})
+                  </h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 14px 0' }}>
+                    {user?.isSuperAdmin
+                      ? 'Vue Super-Admin : vous avez accès aux équipes de tous les clubs.'
+                      : 'Vue Admin de club : uniquement les équipes de votre/vos club(s).'}
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
+                    {visibleTeamsInDataTab.map(t => {
+                      const clubName = (data.clubs || []).find(c => c.id === (t.clubId || 'club_lagny'))?.name || 'Lagny';
+                      return (
+                        <div key={t.id_equipe} style={{ padding: '12px', borderRadius: '10px', background: 'var(--list-bg)', border: '1px solid var(--surface-border)' }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{t.name}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                            Club : <b>{clubName}</b> • {t.players.length} joueur{t.players.length > 1 ? 's' : ''} • {t.coaches.length} coach{t.coaches.length > 1 ? 's' : ''}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(!isAnyClubAdmin || dataManagementTab === 'players') && (
+              <>
               {/* Sauvegardes & Exports en haut */}
               <div className="event-card">
                 <h3 style={{ fontSize: '1.1rem', margin: '0 0 16px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -4150,8 +4261,11 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                   </div>
                 </div>
               )}
+              </>
+              )}
             </div>
-          )}
+            );
+          })()}
 
           {/* 7. SECTION HISTORIQUE DES MODIFICATIONS (AUDIT LOGS) */}
           {activeSection === 'audit_logs' && user?.role === 'admin' && (

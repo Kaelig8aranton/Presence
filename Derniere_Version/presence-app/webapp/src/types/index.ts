@@ -153,6 +153,13 @@ export interface ActiveSpace {
   id: string; // clubId, groupId, ou 'open_guests'
 }
 
+export interface TimelineSourceRule {
+  club: boolean;
+  horsClub: boolean;
+}
+
+export type TimelineDisplayPrefs = Record<string, TimelineSourceRule>;
+
 export interface AppData {
   events: EventData[];
   players: PlayerData[];
