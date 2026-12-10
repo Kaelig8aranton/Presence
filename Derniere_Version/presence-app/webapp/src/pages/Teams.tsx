@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, Search, X } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
-import type { TeamData } from '../types';
+import type { TeamData, TransversalGroup } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { TacticalHexagonView } from '../components/TacticalHexagonView';
 import { OnlineBadge } from '../components/OnlineBadge';
@@ -20,6 +20,8 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [prismNotebookTeamId, setPrismNotebookTeamId] = useState<string | null>(null);
+  const [prismTransversalGroup, setPrismTransversalGroup] = useState<TransversalGroup | null>(null);
+  const [teamPlayerSort, setTeamPlayerSort] = useState<'alpha' | 'sportTime'>('alpha');
   const [range, setRange] = useState<'week' | 'month' | 'season'>('week');
   const [statsFilter, setStatsFilter] = useState<'club' | 'les2' | 'hors_club'>('les2');
   const [showFormModal, setShowFormModal] = useState(false);
@@ -360,8 +362,20 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
     setCustomTeamOrder(orderedIds);
   };
 
-  // Liste globale triée par les options de tri
-  const sortedTeams = [...data.teams].sort((a, b) => {
+  const myPrimaryClubId = useMemo(() => {
+    const me = data.players.find(p => p.id === user?.playerId);
+    return me?.primaryClubId || 'club_lagny';
+  }, [data.players, user?.playerId]);
+
+  const myTransversalGroups = useMemo(() => {
+    const myPid = user?.playerId || '';
+    return (data.transversalGroups || []).filter(g => g.members.some(m => m.playerId === myPid));
+  }, [data.transversalGroups, user?.playerId]);
+
+  // Liste des équipes de MON club uniquement, triée selon l'option active
+  const sortedTeams = data.teams
+    .filter(t => (t.clubId || 'club_lagny') === myPrimaryClubId)
+    .sort((a, b) => {
     if (teamSortOrder === 'alpha') {
       return a.name.localeCompare(b.name);
     } else if (teamSortOrder === 'players') {
@@ -393,6 +407,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   let retardRange = 0;
   let personalRange = 0;
   let togetherRange = 0; // Nombre d'événements où tous les joueurs présents de l'équipe club ont joué ensemble
+  const playerSportMinsInRange: Record<string, number> = {};
 
 
   
@@ -570,6 +585,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           if (ev.date >= filterStartDateStr) {
             presencesRange++;
             personalRange += adjustedPersonalMins;
+            playerSportMinsInRange[pid] = (playerSportMinsInRange[pid] || 0) + adjustedSportMins;
             if (isTeamScope || isOtherClubEvent) {
               sportPersoRange += adjustedSportMins;
             } else {
@@ -750,26 +766,115 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             </div>
 
             <div style={{ flex: 1 }}>
-              <strong>Joueurs affectés :</strong>
-              <div id="team-players-list" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <strong>Joueurs affectés :</strong>
+                <div style={{ display: 'inline-flex', background: 'var(--list-bg)', padding: '2px', borderRadius: '7px', border: '1px solid var(--surface-border)', gap: '2px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setTeamPlayerSort('alpha')}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: teamPlayerSort === 'alpha' ? 'var(--primary-color)' : 'transparent',
+                      color: teamPlayerSort === 'alpha' ? '#fff' : 'var(--text-secondary)',
+                      margin: 0
+                    }}
+                  >
+                    A–Z
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeamPlayerSort('sportTime')}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: teamPlayerSort === 'sportTime' ? '#10b981' : 'transparent',
+                      color: teamPlayerSort === 'sportTime' ? '#06281e' : 'var(--text-secondary)',
+                      margin: 0
+                    }}
+                  >
+                    ⏳ Temps d'effort
+                  </button>
+                </div>
+              </div>
+              <div
+                id="team-players-list"
+                style={
+                  teamPlayerSort === 'sportTime'
+                    ? { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }
+                    : { display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }
+                }
+              >
                 {activeTeam.players && activeTeam.players.length > 0 ? (
-                  activeTeam.players.map(pid => {
-                    const p = data.players.find(pl => pl.id === pid);
-                    if (!p) return null;
-                    return (
-                      <span 
-                        key={pid} 
-                        onClick={user ? () => {
-                          window.dispatchEvent(new CustomEvent('tour-player-selected', { detail: { playerId: pid } }));
-                          navigate(`/players?id=${pid}&from=${activeTeam.id_equipe}`);
-                        } : undefined}
-                        className="badge team-player-badge"
-                        style={{ cursor: user ? 'pointer' : 'default', textDecoration: user ? 'underline' : 'none', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}
-                      >
-                        {shortNamesMap[pid] || `${p.firstName} ${p.lastName || ''}`}
-                      </span>
-                    );
-                  })
+                  [...activeTeam.players]
+                    .sort((aId, bId) => {
+                      if (teamPlayerSort === 'sportTime') {
+                        const diff = (playerSportMinsInRange[bId] || 0) - (playerSportMinsInRange[aId] || 0);
+                        if (diff !== 0) return diff;
+                      }
+                      const pa = data.players.find(pl => pl.id === aId);
+                      const pb = data.players.find(pl => pl.id === bId);
+                      return (pa?.firstName || '').localeCompare(pb?.firstName || '', 'fr');
+                    })
+                    .map((pid, idx) => {
+                      const p = data.players.find(pl => pl.id === pid);
+                      if (!p) return null;
+                      const mins = playerSportMinsInRange[pid] || 0;
+                      if (teamPlayerSort === 'sportTime') {
+                        return (
+                          <div
+                            key={pid}
+                            onClick={user ? () => {
+                              window.dispatchEvent(new CustomEvent('tour-player-selected', { detail: { playerId: pid } }));
+                              navigate(`/players?id=${pid}&from=${activeTeam.id_equipe}`);
+                            } : undefined}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '7px 10px',
+                              borderRadius: '8px',
+                              background: 'var(--list-bg)',
+                              border: '1px solid var(--surface-border)',
+                              cursor: user ? 'pointer' : 'default'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', minWidth: '22px' }}>
+                                #{idx + 1}
+                              </span>
+                              <span style={{ fontWeight: 600, color: '#60a5fa', textDecoration: user ? 'underline' : 'none', fontSize: '0.88rem' }}>
+                                {shortNamesMap[pid] || `${p.firstName} ${p.lastName || ''}`}
+                              </span>
+                            </div>
+                            <span style={{ fontSize: '0.84rem', fontWeight: 700, color: mins > 0 ? '#10b981' : 'var(--text-secondary)' }}>
+                              ⏳ {formatMinutes(mins)}
+                            </span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <span 
+                          key={pid} 
+                          onClick={user ? () => {
+                            window.dispatchEvent(new CustomEvent('tour-player-selected', { detail: { playerId: pid } }));
+                            navigate(`/players?id=${pid}&from=${activeTeam.id_equipe}`);
+                          } : undefined}
+                          className="badge team-player-badge"
+                          style={{ cursor: user ? 'pointer' : 'default', textDecoration: user ? 'underline' : 'none', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}
+                        >
+                          {shortNamesMap[pid] || `${p.firstName} ${p.lastName || ''}`}
+                        </span>
+                      );
+                    })
                 ) : (
                   <span className="text-secondary" style={{ fontSize: '0.9rem' }}>Aucun joueur dans cette équipe.</span>
                 )}
@@ -1127,6 +1232,63 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
               ))
             )}
           </div>
+
+          {/* Mes équipes transverses (ex : Équipe de France U24M) */}
+          {myTransversalGroups.length > 0 && (
+            <div style={{ marginTop: '20px' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#f59e0b', marginBottom: '8px' }}>
+                🌐 Mes équipes transverses
+              </div>
+              <div className="checkbox-list">
+                {myTransversalGroups.map(grp => {
+                  const playerCount = grp.members.filter(m => m.role === 'player').length;
+                  const coachCount = grp.members.filter(m => m.role === 'coach').length;
+                  return (
+                    <div
+                      key={grp.id}
+                      className="checkbox-row justify-between items-center"
+                      style={{ cursor: 'pointer', padding: '10px 14px', borderLeft: `3px solid ${grp.color || '#f59e0b'}` }}
+                      onClick={() => setPrismTransversalGroup(grp)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <label style={{ fontWeight: 700, color: 'var(--text-primary)', cursor: 'pointer', margin: 0 }}>
+                          {grp.name}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPrismTransversalGroup(grp);
+                          }}
+                          title={`Carnet d'entraînement — ${grp.name}`}
+                          style={{
+                            width: '30px',
+                            height: '30px',
+                            borderRadius: '8px',
+                            background: 'rgba(245, 158, 11, 0.15)',
+                            border: '1px solid rgba(245, 158, 11, 0.4)',
+                            color: '#f59e0b',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                            margin: 0,
+                            flexShrink: 0
+                          }}
+                        >
+                          <DashedCircleIcon size={17} />
+                        </button>
+                      </div>
+                      <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+                        {playerCount} joueur{playerCount > 1 ? 's' : ''}{coachCount > 0 ? ` • ${coachCount} coach${coachCount > 1 ? 's' : ''}` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Encadré statistiques globales du club (somme de toutes les personnes) */}
           <div style={{
@@ -1603,6 +1765,31 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           <TeamPrismNotebookModal
             team={prismTeam}
             onClose={() => setPrismNotebookTeamId(null)}
+          />
+        );
+      })()}
+      {prismTransversalGroup && (() => {
+        const myPid = user?.playerId || '';
+        const isViewerCoach = Boolean(user?.isSuperAdmin) || prismTransversalGroup.members.some(m => m.playerId === myPid && m.role === 'coach');
+        const membersById: Record<string, { shareWithCoaches: boolean; shareWithPlayers: boolean; shareComments: boolean }> = {};
+        prismTransversalGroup.members.forEach(m => {
+          membersById[m.playerId] = {
+            shareWithCoaches: m.shareWithCoaches,
+            shareWithPlayers: m.shareWithPlayers,
+            shareComments: m.shareComments
+          };
+        });
+        const virtualTeam: TeamData = {
+          id_equipe: prismTransversalGroup.id,
+          name: prismTransversalGroup.name,
+          players: prismTransversalGroup.members.filter(m => m.role === 'player').map(m => m.playerId),
+          coaches: prismTransversalGroup.members.filter(m => m.role === 'coach').map(m => m.playerId)
+        };
+        return (
+          <TeamPrismNotebookModal
+            team={virtualTeam}
+            groupPrivacy={{ isViewerCoach, membersById }}
+            onClose={() => setPrismTransversalGroup(null)}
           />
         );
       })()}
