@@ -82,6 +82,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   const { 
     data, 
     trash, 
+    addTeam,
     importData, 
     restoreEvent, 
     restorePlayer, 
@@ -491,6 +492,13 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   // Comptes utilisateurs triés par ordre alphabétique + recherche
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [dataManagementTab, setDataManagementTab] = useState<'players' | 'teams' | 'clubs' | 'groups'>('players');
+  // Création d'équipe depuis Paramètres > Gestion des données > Équipes
+  const [newSettingsTeamName, setNewSettingsTeamName] = useState('');
+  const [newSettingsTeamClubId, setNewSettingsTeamClubId] = useState('');
+  const [newSettingsTeamPlayerIds, setNewSettingsTeamPlayerIds] = useState<string[]>([]);
+  const [newSettingsTeamCoachIds, setNewSettingsTeamCoachIds] = useState<string[]>([]);
+  const [newSettingsTeamSearch, setNewSettingsTeamSearch] = useState('');
+  const [newSettingsTeamMsg, setNewSettingsTeamMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const sortedUsersList = useMemo(() => {
     return [...usersList].sort((a, b) => {
       const nameA = (a.username || a.first_name || '').toLowerCase();
@@ -3708,16 +3716,278 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                 </div>
               )}
 
-              {isAnyClubAdmin && dataManagementTab === 'teams' && (
-                <div className="event-card">
-                  <h3 style={{ fontSize: '1.1rem', margin: '0 0 12px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
-                    Équipes par club ({visibleTeamsInDataTab.length})
-                  </h3>
-                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 14px 0' }}>
-                    {user?.isSuperAdmin
-                      ? 'Vue Super-Admin : vous avez accès aux équipes de tous les clubs.'
-                      : 'Vue Admin de club : uniquement les équipes de votre/vos club(s).'}
-                  </p>
+              {isAnyClubAdmin && dataManagementTab === 'teams' && (() => {
+                const manageableClubs = (data.clubs || []).filter(
+                  c => user?.isSuperAdmin || myAdminClubIds.has(c.id)
+                );
+                const resolvedClubId =
+                  (newSettingsTeamClubId && manageableClubs.some(c => c.id === newSettingsTeamClubId))
+                    ? newSettingsTeamClubId
+                    : (manageableClubs[0]?.id || 'club_lagny');
+                const normalizedSearch = newSettingsTeamSearch
+                  .trim()
+                  .toLowerCase()
+                  .normalize('NFD')
+                  .replace(/[\u0300-\u036f]/g, '');
+                const clubMembersSet = new Set(
+                  (data.clubMemberships || [])
+                    .filter(m => m.clubId === resolvedClubId)
+                    .map(m => m.playerId)
+                );
+                const pickerPlayers = sortedPlayers
+                  .filter(p => {
+                    if (!normalizedSearch) return true;
+                    const label = (shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`)
+                      .toLowerCase()
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '');
+                    return label.includes(normalizedSearch);
+                  })
+                  .sort((a, b) => {
+                    const aIn = clubMembersSet.has(a.id) || (a.primaryClubId || 'club_lagny') === resolvedClubId ? 0 : 1;
+                    const bIn = clubMembersSet.has(b.id) || (b.primaryClubId || 'club_lagny') === resolvedClubId ? 0 : 1;
+                    if (aIn !== bIn) return aIn - bIn;
+                    return (shortNamesMap[a.id] || a.firstName).localeCompare(shortNamesMap[b.id] || b.firstName, 'fr');
+                  });
+
+                const handleCreateTeamFromSettings = (e: React.FormEvent) => {
+                  e.preventDefault();
+                  const trimmed = newSettingsTeamName.trim();
+                  if (!trimmed) return;
+                  const duplicate = (data.teams || []).some(
+                    t => (t.clubId || 'club_lagny') === resolvedClubId && t.name.trim().toLowerCase() === trimmed.toLowerCase()
+                  );
+                  if (duplicate) {
+                    setNewSettingsTeamMsg({ type: 'error', text: `Une équipe « ${trimmed} » existe déjà dans ce club.` });
+                    return;
+                  }
+                  const id_equipe = 'tm_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+                  addTeam({
+                    id_equipe,
+                    name: trimmed,
+                    clubId: resolvedClubId,
+                    players: newSettingsTeamPlayerIds,
+                    coaches: newSettingsTeamCoachIds
+                  });
+                  setNewSettingsTeamName('');
+                  setNewSettingsTeamPlayerIds([]);
+                  setNewSettingsTeamCoachIds([]);
+                  setNewSettingsTeamSearch('');
+                  const clubLabel = (data.clubs || []).find(c => c.id === resolvedClubId)?.name || 'Lagny';
+                  setNewSettingsTeamMsg({ type: 'success', text: `Équipe « ${trimmed} » créée dans ${clubLabel}.` });
+                  window.setTimeout(() => setNewSettingsTeamMsg(null), 4000);
+                };
+
+                return (
+                <div className="event-card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div>
+                    <h3 style={{ fontSize: '1.1rem', margin: '0 0 8px 0', borderBottom: '1px solid var(--surface-border)', paddingBottom: '8px' }}>
+                      Équipes par club ({visibleTeamsInDataTab.length})
+                    </h3>
+                    <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
+                      {user?.isSuperAdmin
+                        ? 'Vue Super-Admin : vous pouvez consulter et créer des équipes dans tous les clubs.'
+                        : 'Vue Admin de club : vous pouvez consulter et créer des équipes dans votre/vos club(s).'}
+                    </p>
+                  </div>
+
+                  {/* Formulaire de création d'équipe */}
+                  <form
+                    onSubmit={handleCreateTeamFromSettings}
+                    style={{
+                      padding: '14px',
+                      borderRadius: '12px',
+                      background: 'var(--list-bg)',
+                      border: '1px solid var(--surface-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>➕ Créer une nouvelle équipe</div>
+
+                    {newSettingsTeamMsg && (
+                      <div style={{
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        background: newSettingsTeamMsg.type === 'success' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+                        color: newSettingsTeamMsg.type === 'success' ? '#10b981' : '#ef4444',
+                        border: `1px solid ${newSettingsTeamMsg.type === 'success' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`
+                      }}>
+                        {newSettingsTeamMsg.text}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Nom de l'équipe (ex: 1M, U18, Loisir…)"
+                        value={newSettingsTeamName}
+                        onChange={e => setNewSettingsTeamName(e.target.value)}
+                        required
+                        style={{
+                          flex: '1 1 180px',
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--surface-border)',
+                          background: 'var(--surface-color)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.88rem',
+                          margin: 0
+                        }}
+                      />
+                      <select
+                        value={resolvedClubId}
+                        onChange={e => setNewSettingsTeamClubId(e.target.value)}
+                        disabled={manageableClubs.length <= 1}
+                        style={{
+                          flex: '0 1 200px',
+                          padding: '9px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--surface-border)',
+                          background: 'var(--surface-color)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.88rem',
+                          margin: 0
+                        }}
+                      >
+                        {manageableClubs.length > 0 ? (
+                          manageableClubs.map(c => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
+                          ))
+                        ) : (
+                          <option value="club_lagny">Lagny</option>
+                        )}
+                      </select>
+                    </div>
+
+                    {/* Sélection optionnelle des joueurs et coachs */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                          Membres initiaux (optionnel) : {newSettingsTeamPlayerIds.length} joueur(s), {newSettingsTeamCoachIds.length} coach(s)
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="Rechercher un joueur…"
+                          value={newSettingsTeamSearch}
+                          onChange={e => setNewSettingsTeamSearch(e.target.value)}
+                          style={{
+                            width: '170px',
+                            padding: '5px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--surface-border)',
+                            background: 'var(--surface-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.78rem',
+                            margin: 0
+                          }}
+                        />
+                      </div>
+                      <div style={{
+                        maxHeight: '150px',
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '6px',
+                        padding: '8px',
+                        borderRadius: '8px',
+                        background: 'var(--surface-color)',
+                        border: '1px solid var(--surface-border)'
+                      }}>
+                        {pickerPlayers.map(p => {
+                          const isPlayer = newSettingsTeamPlayerIds.includes(p.id);
+                          const isCoach = newSettingsTeamCoachIds.includes(p.id);
+                          const label = shortNamesMap[p.id] || p.firstName;
+                          const inClub = clubMembersSet.has(p.id) || (p.primaryClubId || 'club_lagny') === resolvedClubId;
+                          return (
+                            <div
+                              key={p.id}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '3px 7px',
+                                borderRadius: '999px',
+                                fontSize: '0.76rem',
+                                background: isPlayer || isCoach ? 'rgba(59, 130, 246, 0.14)' : 'var(--list-bg)',
+                                border: `1px solid ${isPlayer || isCoach ? 'var(--primary-color)' : 'var(--surface-border)'}`,
+                                opacity: inClub ? 1 : 0.72
+                              }}
+                            >
+                              <span style={{ fontWeight: isPlayer || isCoach ? 700 : 500 }}>{label}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewSettingsTeamPlayerIds(prev =>
+                                    prev.includes(p.id) ? prev.filter(id => id !== p.id) : [...prev, p.id]
+                                  )
+                                }
+                                title="Ajouter / retirer en tant que joueur"
+                                style={{
+                                  padding: '1px 5px',
+                                  borderRadius: '6px',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  border: 'none',
+                                  cursor: 'pointer',
+                                  margin: 0,
+                                  background: isPlayer ? 'var(--primary-color)' : 'rgba(148,163,184,0.2)',
+                                  color: isPlayer ? '#fff' : 'var(--text-secondary)'
+                                }}
+                              >
+                                J
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewSettingsTeamCoachIds(prev =>
+                                    prev.includes(p.id) ? prev.filter(id => id !== p.id) : [...prev, p.id]
+                                  )
+                                }
+                                title="Ajouter / retirer en tant que coach"
+                                style={{
+                                  padding: '1px 5px',
+                                  borderRadius: '6px',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  border: 'none',
+                                  cursor: 'pointer',
+                                  margin: 0,
+                                  background: isCoach ? '#f59e0b' : 'rgba(148,163,184,0.2)',
+                                  color: isCoach ? '#0f172a' : 'var(--text-secondary)'
+                                }}
+                              >
+                                C
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      style={{
+                        alignSelf: 'flex-start',
+                        padding: '8px 16px',
+                        borderRadius: '8px',
+                        background: 'var(--primary-color)',
+                        color: '#fff',
+                        border: 'none',
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                        cursor: 'pointer',
+                        margin: 0
+                      }}
+                    >
+                      ➕ Créer l'équipe
+                    </button>
+                  </form>
+
+                  {/* Liste des équipes existantes */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
                     {visibleTeamsInDataTab.map(t => {
                       const clubName = (data.clubs || []).find(c => c.id === (t.clubId || 'club_lagny'))?.name || 'Lagny';
@@ -3732,7 +4002,8 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                     })}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {(!isAnyClubAdmin || dataManagementTab === 'players') && (
               <>

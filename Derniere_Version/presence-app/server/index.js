@@ -3712,6 +3712,10 @@ app.post('/api/teams', authenticateToken, async (req, res) => {
   const t = req.body;
   const db = await getDb();
   try {
+    const targetClubId = t.clubId || 'club_lagny';
+    if (!(await isClubAdminUser(db, req.user, targetClubId))) {
+      return res.status(403).json({ error: "Seul un administrateur de ce club (ou super-admin) peut créer une équipe." });
+    }
     await db.run(`
       INSERT INTO teams (id_equipe, name, stats_2d, club_id, is_deleted)
       VALUES (?, ?, ?, ?, 0)
@@ -3719,7 +3723,7 @@ app.post('/api/teams', authenticateToken, async (req, res) => {
       t.id_equipe,
       t.name,
       t.stats2d ? JSON.stringify(t.stats2d) : null,
-      t.clubId || 'club_lagny'
+      targetClubId
     ]);
 
     for (const pid of (t.players || [])) {
