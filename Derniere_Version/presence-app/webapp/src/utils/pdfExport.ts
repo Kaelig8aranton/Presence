@@ -908,3 +908,316 @@ export function downloadPlayerNotebookPdf(options: ExportPlayerNotebookPdfOption
     URL.revokeObjectURL(url);
   }, 60000);
 }
+
+export interface GroupRecapPlayerSummary {
+  playerName: string;
+  clubName: string;
+  sharedWithCoaches: boolean;
+  shareComments: boolean;
+  sessions: PlayerPdfSessionRow[];
+}
+
+export interface ExportGroupRecapPdfOptions {
+  groupName: string;
+  startDate: string;
+  endDate: string;
+  players: GroupRecapPlayerSummary[];
+}
+
+/**
+ * Génère un PDF A4 récapitulatif pour tout un groupe transverse (ex : Équipe de France U24M) :
+ * 1) Tableau de synthèse par joueur (club, séances, durée totale, moyenne/semaine, activités principales)
+ * 2) Détail chronologique des séances partagées par les joueurs sur la plage
+ */
+export function downloadGroupRecapPdf(options: ExportGroupRecapPdfOptions): void {
+  const PAGE_W = 595.28;
+  const PAGE_H = 841.89;
+  const MARGIN_X = 32;
+  const CONTENT_W = PAGE_W - MARGIN_X * 2;
+
+  const startDt = parseIsoDateLocal(options.startDate);
+  const endDt = parseIsoDateLocal(options.endDate);
+  const diffMs = Math.max(0, endDt.getTime() - startDt.getTime());
+  const numDays = Math.max(1, Math.round(diffMs / 86400000) + 1);
+  const numWeeks = Math.max(1, numDays / 7);
+  const weeksLabel =
+    Math.abs(numWeeks - Math.round(numWeeks)) < 0.1
+      ? `${Math.round(numWeeks)} sem.`
+      : `${numWeeks.toFixed(1).replace('.', ',')} sem.`;
+
+  const now = new Date();
+  const exportDateStr = now.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+
+  const pagesOps: string[][] = [];
+  let currentOps: string[] = [];
+  let cursorY = 32;
+
+  const yPdf = (topY: number) => Number((PAGE_H - topY).toFixed(2));
+  const f = (n: number) => Number(n.toFixed(2));
+
+  const drawRectFill = (x: number, topY: number, w: number, h: number, rgb: [number, number, number]) => {
+    currentOps.push(
+      `${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} rg`,
+      `${f(x)} ${f(PAGE_H - topY - h)} ${f(w)} ${f(h)} re f`
+    );
+  };
+  const drawRectStroke = (x: number, topY: number, w: number, h: number, rgb: [number, number, number], lw = 0.5) => {
+    currentOps.push(
+      `${lw.toFixed(2)} w`,
+      `${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} RG`,
+      `${f(x)} ${f(PAGE_H - topY - h)} ${f(w)} ${f(h)} re S`
+    );
+  };
+  const drawLine = (x1: number, topY1: number, x2: number, topY2: number, rgb: [number, number, number], lw = 0.45) => {
+    currentOps.push(
+      `${lw.toFixed(2)} w`,
+      `${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} RG`,
+      `${f(x1)} ${yPdf(topY1)} m ${f(x2)} ${yPdf(topY2)} l S`
+    );
+  };
+  const drawText = (text: string, x: number, baselineTopY: number, fontSize: number, rgb: [number, number, number], bold = false) => {
+    currentOps.push(
+      'BT',
+      `${bold ? '/F2' : '/F1'} ${f(fontSize)} Tf`,
+      `${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} rg`,
+      `1 0 0 1 ${f(x)} ${yPdf(baselineTopY)} Tm`,
+      `${toPdfWinAnsiLiteral(text)} Tj`,
+      'ET'
+    );
+  };
+
+  const startContinuationPage = () => {
+    pagesOps.push(currentOps);
+    currentOps = [];
+    drawText(
+      `Récapitulatif ${options.groupName}  •  Du ${formatShortFrDate(options.startDate)} au ${formatShortFrDate(options.endDate)}`,
+      MARGIN_X,
+      32,
+      8.6,
+      [0.39, 0.45, 0.55],
+      true
+    );
+    cursorY = 44;
+  };
+
+  // En-tête Page 1
+  drawRectFill(MARGIN_X, 26, CONTENT_W, 52, [0.06, 0.09, 0.16]);
+  drawText(`RÉCAPITULATIF GROUPE — ${options.groupName.toUpperCase()}`, MARGIN_X + 14, 47, 13, [0.98, 0.98, 1.0], true);
+  drawText(
+    `Période : du ${formatShortFrDate(options.startDate)} au ${formatShortFrDate(options.endDate)} (${weeksLabel})  •  ${options.players.length} joueur(s)  •  Extrait le ${exportDateStr}`,
+    MARGIN_X + 14,
+    65,
+    8.2,
+    [0.64, 0.7, 0.78],
+    false
+  );
+  cursorY = 92;
+
+  // 1. Synthèse par joueur
+  const SUM_W = [125, 78, 52, 92, 86, CONTENT_W - (125 + 78 + 52 + 92 + 86)];
+  const SUM_X = [
+    MARGIN_X,
+    MARGIN_X + SUM_W[0],
+    MARGIN_X + SUM_W[0] + SUM_W[1],
+    MARGIN_X + SUM_W[0] + SUM_W[1] + SUM_W[2],
+    MARGIN_X + SUM_W[0] + SUM_W[1] + SUM_W[2] + SUM_W[3],
+    MARGIN_X + SUM_W[0] + SUM_W[1] + SUM_W[2] + SUM_W[3] + SUM_W[4]
+  ];
+
+  drawText('SYNTHÈSE PAR JOUEUR', MARGIN_X, cursorY + 8, 8.8, [0.12, 0.16, 0.23], true);
+  cursorY += 13;
+
+  const drawSummaryHeader = () => {
+    const h = 20;
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, h, [0.18, 0.25, 0.36]);
+    drawText('JOUEUR', SUM_X[0] + 6, cursorY + 13.5, 7.8, [0.97, 0.98, 0.99], true);
+    drawText('CLUB', SUM_X[1] + 6, cursorY + 13.5, 7.8, [0.97, 0.98, 0.99], true);
+    drawText('SÉANCES', SUM_X[2] + 5, cursorY + 13.5, 7.8, [0.97, 0.98, 0.99], true);
+    drawText('TOTAL SPORT', SUM_X[3] + 6, cursorY + 13.5, 7.8, [0.97, 0.98, 0.99], true);
+    drawText('MOY. / SEM.', SUM_X[4] + 6, cursorY + 13.5, 7.8, [0.97, 0.98, 0.99], true);
+    drawText('ACTIVITÉS', SUM_X[5] + 6, cursorY + 13.5, 7.8, [0.97, 0.98, 0.99], true);
+    cursorY += h;
+  };
+  drawSummaryHeader();
+
+  const allSharedDetails: Array<{ playerName: string; clubName: string; session: PlayerPdfSessionRow }> = [];
+
+  options.players.forEach((p, idx) => {
+    const inRange = p.sharedWithCoaches
+      ? p.sessions.filter(s => (!options.startDate || s.date >= options.startDate) && (!options.endDate || s.date <= options.endDate))
+      : [];
+    const totalMins = inRange.reduce((acc, s) => acc + Math.max(0, Number(s.duration) || 0), 0);
+    const weeklyAvg = Math.round(totalMins / numWeeks);
+
+    const actCounts = new Map<string, number>();
+    inRange.forEach(s => {
+      const a = (s.activity || 'Séance').trim();
+      actCounts.set(a, (actCounts.get(a) || 0) + 1);
+      allSharedDetails.push({
+        playerName: p.playerName,
+        clubName: p.clubName,
+        session: { ...s, comment: p.shareComments ? s.comment : '' }
+      });
+    });
+    const topActs = p.sharedWithCoaches
+      ? Array.from(actCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([name, c]) => `${name} (${c})`)
+          .join(', ') || '—'
+      : 'Partage désactivé';
+
+    const actLines = wrapTextLines(topActs, SUM_W[5] - 10, 7.5, false);
+    const rH = Math.max(19, actLines.length * 10 + 9);
+    if (cursorY + rH > PAGE_H - 45) {
+      startContinuationPage();
+      drawSummaryHeader();
+    }
+
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, rH, idx % 2 === 0 ? [1, 1, 1] : [0.96, 0.97, 0.99]);
+    drawRectStroke(MARGIN_X, cursorY, CONTENT_W, rH, [0.84, 0.87, 0.92], 0.4);
+    for (let c = 1; c < SUM_X.length; c++) drawLine(SUM_X[c], cursorY, SUM_X[c], cursorY + rH, [0.87, 0.9, 0.94], 0.4);
+
+    const by = cursorY + 13;
+    drawText(p.playerName, SUM_X[0] + 6, by, 8.1, [0.06, 0.09, 0.16], true);
+    drawText(p.clubName || 'Lagny', SUM_X[1] + 6, by, 7.8, [0.35, 0.41, 0.5], false);
+    drawText(p.sharedWithCoaches ? `${inRange.length}` : '—', SUM_X[2] + 8, by, 8, [0.25, 0.3, 0.38], false);
+    drawText(
+      p.sharedWithCoaches ? formatTotalHours(totalMins) : 'Privé',
+      SUM_X[3] + 6,
+      by,
+      8,
+      p.sharedWithCoaches ? [0.15, 0.35, 0.68] : [0.6, 0.4, 0.2],
+      true
+    );
+    drawText(
+      p.sharedWithCoaches ? `${formatTotalHours(weeklyAvg)}/sem` : '—',
+      SUM_X[4] + 6,
+      by,
+      7.9,
+      [0.05, 0.46, 0.32],
+      true
+    );
+    actLines.forEach((line, lIdx) => {
+      drawText(line, SUM_X[5] + 6, by + lIdx * 10, 7.5, p.sharedWithCoaches ? [0.25, 0.3, 0.38] : [0.6, 0.4, 0.2], false);
+    });
+    cursorY += rH;
+  });
+
+  cursorY += 16;
+
+  // 2. Détail des séances partagées
+  allSharedDetails.sort((a, b) => (b.session.date || '').localeCompare(a.session.date || '') || a.playerName.localeCompare(b.playerName));
+
+  const DET_W = [86, 76, 86, 56, 40, CONTENT_W - (86 + 76 + 86 + 56 + 40)];
+  const DET_X = [
+    MARGIN_X,
+    MARGIN_X + DET_W[0],
+    MARGIN_X + DET_W[0] + DET_W[1],
+    MARGIN_X + DET_W[0] + DET_W[1] + DET_W[2],
+    MARGIN_X + DET_W[0] + DET_W[1] + DET_W[2] + DET_W[3],
+    MARGIN_X + DET_W[0] + DET_W[1] + DET_W[2] + DET_W[3] + DET_W[4]
+  ];
+
+  const drawDetailHeader = () => {
+    const h = 20;
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, h, [0.12, 0.16, 0.23]);
+    drawText('JOUEUR', DET_X[0] + 5, cursorY + 13.5, 7.6, [0.97, 0.98, 0.99], true);
+    drawText('DATE', DET_X[1] + 5, cursorY + 13.5, 7.6, [0.97, 0.98, 0.99], true);
+    drawText('ACTIVITÉ', DET_X[2] + 5, cursorY + 13.5, 7.6, [0.97, 0.98, 0.99], true);
+    drawText('DURÉE', DET_X[3] + 5, cursorY + 13.5, 7.6, [0.97, 0.98, 0.99], true);
+    drawText('INT.', DET_X[4] + 5, cursorY + 13.5, 7.6, [0.97, 0.98, 0.99], true);
+    drawText('COMMENTAIRE', DET_X[5] + 5, cursorY + 13.5, 7.6, [0.97, 0.98, 0.99], true);
+    cursorY += h;
+  };
+
+  if (cursorY + 55 > PAGE_H - 45) startContinuationPage();
+  drawText(`DÉTAIL DES SÉANCES PARTAGÉES (${allSharedDetails.length})`, MARGIN_X, cursorY + 8, 8.8, [0.12, 0.16, 0.23], true);
+  cursorY += 13;
+  drawDetailHeader();
+
+  allSharedDetails.forEach((item, idx) => {
+    const commentLines = wrapTextLines(item.session.comment || '—', DET_W[5] - 10, 7.6, false);
+    const actLines = wrapTextLines(item.session.activity || 'Séance', DET_W[2] - 8, 7.8, true);
+    const maxL = Math.max(1, commentLines.length, actLines.length);
+    const rH = Math.max(19, maxL * 10 + 9);
+    if (cursorY + rH > PAGE_H - 45) {
+      startContinuationPage();
+      drawDetailHeader();
+    }
+
+    drawRectFill(MARGIN_X, cursorY, CONTENT_W, rH, idx % 2 === 0 ? [1, 1, 1] : [0.965, 0.973, 0.985]);
+    drawRectStroke(MARGIN_X, cursorY, CONTENT_W, rH, [0.84, 0.87, 0.92], 0.4);
+    for (let c = 1; c < DET_X.length; c++) drawLine(DET_X[c], cursorY, DET_X[c], cursorY + rH, [0.87, 0.9, 0.94], 0.4);
+
+    const by = cursorY + 12.5;
+    drawText(item.playerName, DET_X[0] + 5, by, 7.8, [0.06, 0.09, 0.16], true);
+    drawText(item.session.formattedDate || item.session.date, DET_X[1] + 5, by, 7.5, [0.25, 0.3, 0.38], false);
+    actLines.forEach((l, li) => drawText(l, DET_X[2] + 5, by + li * 10, 7.8, [0.06, 0.09, 0.16], true));
+    drawText(`${item.session.duration} min`, DET_X[3] + 5, by, 7.8, [0.15, 0.35, 0.68], true);
+    drawText(`${item.session.intensity ?? 7}/10`, DET_X[4] + 5, by, 7.8, [0.25, 0.3, 0.38], true);
+    commentLines.forEach((l, li) => drawText(l, DET_X[5] + 5, by + li * 10, 7.6, [0.3, 0.35, 0.43], false));
+    cursorY += rH;
+  });
+
+  pagesOps.push(currentOps);
+
+  const totalPages = pagesOps.length;
+  const watermarkUrl = 'https://presence.baranton.com';
+  const watermarkWidth = 110.5;
+  pagesOps.forEach((ops, pageIdx) => {
+    currentOps = ops;
+    drawLine(MARGIN_X, PAGE_H - 30, PAGE_W - MARGIN_X, PAGE_H - 30, [0.84, 0.87, 0.92], 0.5);
+    drawText(watermarkUrl, MARGIN_X, PAGE_H - 18, 7.6, [0.22, 0.45, 0.82], true);
+    drawLine(MARGIN_X, PAGE_H - 16.2, MARGIN_X + watermarkWidth, PAGE_H - 16.2, [0.22, 0.45, 0.82], 0.45);
+    drawText(`— ${options.groupName}`, MARGIN_X + watermarkWidth + 4, PAGE_H - 18, 7.6, [0.5, 0.55, 0.62], false);
+    drawText(`Page ${pageIdx + 1} / ${totalPages}`, PAGE_W - MARGIN_X - 48, PAGE_H - 18, 7.6, [0.5, 0.55, 0.62], true);
+  });
+
+  const objects: string[] = [];
+  const pageObjNums: number[] = [];
+  for (let i = 0; i < totalPages; i++) {
+    const pageObjNum = 6 + i * 2;
+    const contentObjNum = 7 + i * 2;
+    pageObjNums.push(pageObjNum);
+    const streamContent = pagesOps[i].join('\n');
+    objects[pageObjNum] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W.toFixed(2)} ${PAGE_H.toFixed(2)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Annots [5 0 R] /Contents ${contentObjNum} 0 R >>`;
+    objects[contentObjNum] = `<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream`;
+  }
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objects[2] = `<< /Type /Pages /Kids [${pageObjNums.map(n => `${n} 0 R`).join(' ')}] /Count ${totalPages} >>`;
+  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  objects[5] = `<< /Type /Annot /Subtype /Link /Rect [${MARGIN_X.toFixed(2)} 10.00 ${(MARGIN_X + watermarkWidth + 2).toFixed(2)} 26.00] /Border [0 0 0] /A << /Type /Action /S /URI /URI (${watermarkUrl}) >> >>`;
+
+  const maxObjNum = 5 + totalPages * 2;
+  let pdfStr = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  const offsets: number[] = [0];
+  for (let objNum = 1; objNum <= maxObjNum; objNum++) {
+    offsets[objNum] = pdfStr.length;
+    pdfStr += `${objNum} 0 obj\n${objects[objNum]}\nendobj\n`;
+  }
+  const xrefOffset = pdfStr.length;
+  pdfStr += `xref\n0 ${maxObjNum + 1}\n0000000000 65535 f \n`;
+  for (let objNum = 1; objNum <= maxObjNum; objNum++) {
+    pdfStr += `${String(offsets[objNum]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdfStr += `trailer\n<< /Size ${maxObjNum + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+
+  const bytes = new Uint8Array(pdfStr.length);
+  for (let i = 0; i < pdfStr.length; i++) bytes[i] = pdfStr.charCodeAt(i) & 0xff;
+
+  const blob = new Blob([bytes as any], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const safeName = options.groupName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const link = document.createElement('a');
+  link.style.display = 'none';
+  link.href = url;
+  link.download = `Recap_${safeName}_${options.startDate}_au_${options.endDate}.pdf`;
+  link.rel = 'noopener';
+  link.addEventListener('click', ev => ev.stopPropagation());
+  document.body.appendChild(link);
+  link.click();
+  window.setTimeout(() => { if (link.parentNode) link.parentNode.removeChild(link); }, 400);
+  window.setTimeout(() => { URL.revokeObjectURL(url); }, 60000);
+}

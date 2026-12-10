@@ -199,19 +199,34 @@ export const TimelineDisplaySettings: React.FC = () => {
         </div>
       )}
 
-      {/* Tableau à 3 colonnes : Événements | Timeline Club | Timeline Hors Club */}
-      <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1px solid var(--surface-border)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+      {/* Tableau à 3 colonnes : Événements | Club | Hors Club (adapté mobile sans scroll horizontal) */}
+      <div
+        onTouchStart={e => e.stopPropagation()}
+        onTouchMove={e => e.stopPropagation()}
+        onTouchEnd={e => e.stopPropagation()}
+        style={{
+          width: '100%',
+          overflowX: 'hidden',
+          borderRadius: '12px',
+          border: '1px solid var(--surface-border)'
+        }}
+      >
+        <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+          <colgroup>
+            <col style={{ width: 'auto' }} />
+            <col style={{ width: '64px' }} />
+            <col style={{ width: '74px' }} />
+          </colgroup>
           <thead>
             <tr style={{ background: 'var(--list-bg)', borderBottom: '1px solid var(--surface-border)' }}>
-              <th style={{ padding: '10px 12px', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: 700 }}>
+              <th style={{ padding: '9px 10px', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: 700 }}>
                 Événements
               </th>
-              <th style={{ padding: '10px 10px', textAlign: 'center', color: 'var(--primary-color)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                Timeline Club
+              <th style={{ padding: '9px 4px', textAlign: 'center', color: 'var(--primary-color)', fontWeight: 700, fontSize: '0.74rem', lineHeight: 1.2 }}>
+                Club
               </th>
-              <th style={{ padding: '10px 10px', textAlign: 'center', color: '#10b981', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                Timeline Hors Club
+              <th style={{ padding: '9px 4px', textAlign: 'center', color: '#10b981', fontWeight: 700, fontSize: '0.74rem', lineHeight: 1.2 }}>
+                Hors Club
               </th>
             </tr>
           </thead>
@@ -226,26 +241,27 @@ export const TimelineDisplaySettings: React.FC = () => {
                     background: idx % 2 === 0 ? 'transparent' : 'var(--hover-bg)'
                   }}
                 >
-                  <td style={{ padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <td style={{ padding: '9px 10px', wordBreak: 'break-word' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px' }}>
                       <span
                         style={{
                           width: '8px',
                           height: '8px',
                           borderRadius: '50%',
                           background: src.badgeColor || '#3b82f6',
-                          flexShrink: 0
+                          flexShrink: 0,
+                          marginTop: '5px'
                         }}
                       />
-                      <div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{src.label}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.25 }}>{src.label}</div>
                         {src.sublabel && (
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{src.sublabel}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', lineHeight: 1.25, marginTop: '2px' }}>{src.sublabel}</div>
                         )}
                       </div>
                     </div>
                   </td>
-                  <td style={{ padding: '10px', textAlign: 'center' }}>
+                  <td style={{ padding: '8px 4px', textAlign: 'center' }}>
                     <input
                       type="checkbox"
                       checked={rule.club}
@@ -254,7 +270,7 @@ export const TimelineDisplaySettings: React.FC = () => {
                       style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary-color)', margin: 0 }}
                     />
                   </td>
-                  <td style={{ padding: '10px', textAlign: 'center' }}>
+                  <td style={{ padding: '8px 4px', textAlign: 'center' }}>
                     <input
                       type="checkbox"
                       checked={rule.horsClub}

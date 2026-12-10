@@ -9,10 +9,11 @@ export const AbsentSeriesTipBubble: React.FC = () => {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
-    // N'afficher que si l'utilisateur est connecté et ne l'a pas encore vu
+    // N'afficher qu'une seule fois sur cet appareil
     if (!user) return;
     const hasSeen = localStorage.getItem(STORAGE_KEY);
     if (!hasSeen) {
+      localStorage.setItem(STORAGE_KEY, 'true');
       const timer = setTimeout(() => {
         setIsVisible(true);
       }, 700);

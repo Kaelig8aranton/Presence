@@ -2,7 +2,10 @@ import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import type { TeamData, TransversalGroup } from '../types';
-import { TeamPrismNotebookModal, DashedCircleIcon } from './TeamPrismNotebookModal';
+import { TeamPrismNotebookModal, DashedCircleIcon, formatNotebookDate } from './TeamPrismNotebookModal';
+import { downloadGroupRecapPdf, type GroupRecapPlayerSummary } from '../utils/pdfExport';
+import { isPastEvent, getEventTotalMinutes, getDurationMinutes } from '../utils/dateUtils';
+import { parseComment } from '../utils/commentUtils';
 import {
   Building2,
   Globe,
@@ -20,7 +23,7 @@ import {
   Trash2
 } from 'lucide-react';
 
-export const MultiClubGroupsManager: React.FC = () => {
+export const MultiClubGroupsManager: React.FC<{ mode?: 'clubs' | 'groups' | 'both' }> = ({ mode = 'both' }) => {
   const {
     data,
     activeSpace,
@@ -36,7 +39,8 @@ export const MultiClubGroupsManager: React.FC = () => {
   } = useData();
   const { user, token } = useAuth();
 
-  const [subTab, setSubTab] = useState<'clubs' | 'groups'>('clubs');
+  const [subTab, setSubTab] = useState<'clubs' | 'groups'>(mode === 'groups' ? 'groups' : 'clubs');
+  const activeView: 'clubs' | 'groups' = mode === 'both' ? subTab : mode;
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Création club (Super-Admin uniquement)
@@ -149,30 +153,78 @@ export const MultiClubGroupsManager: React.FC = () => {
     }
   };
 
-  const handleExportGroupCsv = async (group: TransversalGroup) => {
+  const handleExportGroupPdf = async (group: TransversalGroup) => {
     if (!token) return;
     try {
-      const url = `/api/groups/${group.id}/export-csv?startDate=${encodeURIComponent(csvStartDate)}&endDate=${encodeURIComponent(csvEndDate)}`;
-      const res = await fetch(url, {
+      const nbRes = await fetch('/api/notebook/entries', {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Erreur export CSV');
-      }
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = `Recap_${group.name.replace(/[^a-zA-Z0-9_-]+/g, '_')}_${csvStartDate}_au_${csvEndDate}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      window.setTimeout(() => {
-        a.remove();
-        URL.revokeObjectURL(blobUrl);
-      }, 500);
+      const nbJson = nbRes.ok ? await nbRes.json() : { entries: [] };
+      const allEntries: any[] = nbJson.entries || [];
+      const metaByKey = new Map<string, any>(allEntries.map(e => [e.id, e]));
+
+      const playersSummary: GroupRecapPlayerSummary[] = group.members
+        .map(gm => {
+          const p = playerMap.get(gm.playerId);
+          if (!p) return null;
+          const clubName = clubMap.get(p.primaryClubId || 'club_lagny')?.name || 'Lagny';
+          const sessions: GroupRecapPlayerSummary['sessions'] = [];
+
+          if (gm.shareWithCoaches) {
+            for (const ev of data.events) {
+              if (!ev.date || ev.is_canceled === 1 || !isPastEvent(ev)) continue;
+              if (!ev.joueursPresents?.includes(p.id)) continue;
+              const meta = metaByKey.get(`meta_${p.id}_${ev.id}`);
+              const totalMins = getEventTotalMinutes(ev);
+              const baseDur = ev.effortDuration !== undefined && ev.effortDuration !== null ? ev.effortDuration : totalMins;
+              const dep = ev.departAnticipe?.[p.id];
+              const missed = dep ? getDurationMinutes(dep, ev.endTime) : 0;
+              const late = ev.retard?.[p.id] || 0;
+              const isNotPlaying = ev.joueursNonJoueurs?.includes(p.id);
+              const dur = isNotPlaying ? 0 : Math.max(0, baseDur - missed - late);
+              sessions.push({
+                date: ev.date,
+                formattedDate: formatNotebookDate(ev.date),
+                activity: (ev.type || 'Séance').replace(/^\u200B/, '').trim(),
+                duration: dur,
+                intensity: meta?.intensity !== undefined ? meta.intensity : 7,
+                comment: meta?.comment || parseComment(ev.commentaire).text || '',
+                scope: ev.scope === 'team' ? 'team' : 'club'
+              });
+            }
+            for (const entry of allEntries) {
+              if (entry.id.startsWith('meta_') || entry.playerId !== p.id) continue;
+              sessions.push({
+                date: entry.date,
+                formattedDate: formatNotebookDate(entry.date),
+                activity: entry.activity,
+                duration: entry.duration,
+                intensity: entry.intensity,
+                comment: entry.comment || '',
+                scope: 'team'
+              });
+            }
+          }
+
+          return {
+            playerName: `${p.firstName} ${p.lastName || ''}`.trim(),
+            clubName,
+            sharedWithCoaches: gm.shareWithCoaches,
+            shareComments: gm.shareComments,
+            sessions
+          };
+        })
+        .filter((x): x is GroupRecapPlayerSummary => x !== null)
+        .sort((a, b) => a.playerName.localeCompare(b.playerName, 'fr'));
+
+      downloadGroupRecapPdf({
+        groupName: group.name,
+        startDate: csvStartDate,
+        endDate: csvEndDate,
+        players: playersSummary
+      });
     } catch (err: any) {
-      showNotice('error', err.message || 'Impossible de télécharger le CSV.');
+      showNotice('error', err.message || 'Impossible de générer le récapitulatif PDF.');
     }
   };
 
@@ -189,7 +241,8 @@ export const MultiClubGroupsManager: React.FC = () => {
 
   return (
     <div>
-      {/* Sous-onglets Clubs / Groupes transverses (Équipe de France) */}
+      {/* Sous-onglets affichés uniquement en mode combiné */}
+      {mode === 'both' && (
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
         <button
           type="button"
@@ -240,6 +293,7 @@ export const MultiClubGroupsManager: React.FC = () => {
           <span>Équipes transverses / EDF ({groups.length})</span>
         </button>
       </div>
+      )}
 
       {feedback && (
         <div
@@ -258,7 +312,7 @@ export const MultiClubGroupsManager: React.FC = () => {
         </div>
       )}
 
-      {subTab === 'clubs' && (
+      {activeView === 'clubs' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Demandes d'accès en attente pour les admins de club */}
           {pendingAdminRequests.length > 0 && (
@@ -554,7 +608,7 @@ export const MultiClubGroupsManager: React.FC = () => {
         </div>
       )}
 
-      {subTab === 'groups' && (
+      {activeView === 'groups' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {groups.length === 0 ? (
             <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
@@ -764,7 +818,7 @@ export const MultiClubGroupsManager: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleExportGroupCsv(group)}
+                        onClick={() => handleExportGroupPdf(group)}
                         style={{
                           padding: '6px 12px',
                           borderRadius: '8px',
@@ -780,7 +834,7 @@ export const MultiClubGroupsManager: React.FC = () => {
                           margin: 0
                         }}
                       >
-                        <Download size={15} /> Télécharger CSV (tous les joueurs)
+                        <Download size={15} /> Télécharger le PDF récapitulatif
                       </button>
                     </div>
                   )}

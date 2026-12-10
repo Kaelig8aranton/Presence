@@ -490,7 +490,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
 
   // Comptes utilisateurs triés par ordre alphabétique + recherche
   const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [dataManagementTab, setDataManagementTab] = useState<'players' | 'teams' | 'clubs'>('players');
+  const [dataManagementTab, setDataManagementTab] = useState<'players' | 'teams' | 'clubs' | 'groups'>('players');
   const sortedUsersList = useMemo(() => {
     return [...usersList].sort((a, b) => {
       const nameA = (a.username || a.first_name || '').toLowerCase();
@@ -3662,8 +3662,8 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                       fontWeight: 700,
                       fontSize: '0.86rem',
                       cursor: 'pointer',
-                      background: dataManagementTab === 'clubs' ? '#f59e0b' : 'var(--surface-color)',
-                      color: dataManagementTab === 'clubs' ? '#0f172a' : 'var(--text-primary)',
+                      background: dataManagementTab === 'clubs' ? 'var(--primary-color)' : 'var(--surface-color)',
+                      color: dataManagementTab === 'clubs' ? '#fff' : 'var(--text-primary)',
                       border: '1px solid var(--surface-border)',
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -3671,14 +3671,40 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                       margin: 0
                     }}
                   >
-                    <Building2 size={15} /> Clubs & Équipes transverses (EDF)
+                    <Building2 size={15} /> Clubs ({(data.clubs || []).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDataManagementTab('groups')}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      background: dataManagementTab === 'groups' ? '#f59e0b' : 'var(--surface-color)',
+                      color: dataManagementTab === 'groups' ? '#0f172a' : 'var(--text-primary)',
+                      border: '1px solid var(--surface-border)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      margin: 0
+                    }}
+                  >
+                    <Globe size={15} /> Équipes transverses ({(data.transversalGroups || []).length})
                   </button>
                 </div>
               )}
 
               {isAnyClubAdmin && dataManagementTab === 'clubs' && (
                 <div className="event-card">
-                  <MultiClubGroupsManager />
+                  <MultiClubGroupsManager mode="clubs" />
+                </div>
+              )}
+
+              {isAnyClubAdmin && dataManagementTab === 'groups' && (
+                <div className="event-card">
+                  <MultiClubGroupsManager mode="groups" />
                 </div>
               )}
 

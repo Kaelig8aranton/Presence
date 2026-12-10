@@ -218,21 +218,22 @@ export const InteractiveTour: React.FC = () => {
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [targetRect, setTargetRect] = useState<{ left: number; right: number; top: number; width: number; height: number; bottom: number } | null>(null);
 
-  // Clé unique par utilisateur connecté
-  const promptStorageKey = user ? `presence_tutorial_prompted_${user.id}` : null;
+  // Clé globale par appareil pour ne proposer le tutoriel qu'une seule fois (même en changeant de compte)
+  const promptStorageKey = 'presence_tutorial_prompted_device_v1';
 
-  // 1. Proposer automatiquement le tutoriel UNIQUEMENT pour les utilisateurs connectés au 1er lancement (après la définition du mot de passe)
+  // 1. Proposer automatiquement le tutoriel UNIQUEMENT une seule fois lors de la 1re connexion
   useEffect(() => {
-    if (!user || user.mustChangePassword || !promptStorageKey) return;
+    if (!user || user.mustChangePassword) return;
 
-    const hasPrompted = localStorage.getItem(promptStorageKey);
+    const hasPrompted = localStorage.getItem(promptStorageKey) || localStorage.getItem(`presence_tutorial_prompted_${user.id}`);
     if (!hasPrompted) {
+      localStorage.setItem(promptStorageKey, 'true');
       const timer = setTimeout(() => {
         setShowPromptModal(true);
       }, 800);
       return () => clearTimeout(timer);
     }
-  }, [user, user?.mustChangePassword, promptStorageKey]);
+  }, [user, user?.mustChangePassword]);
 
   // 2. Écouteur global pour lancer le tutoriel (depuis les Paramètres)
   useEffect(() => {

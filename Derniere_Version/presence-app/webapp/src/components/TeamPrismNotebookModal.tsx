@@ -402,8 +402,8 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
   const [faceOrders, setFaceOrders] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
 
-  // Mode d'affichage : false = Prisme 3D vertical, true = Déplié à plat (grand tableau synchronisé par jour)
-  const [isUnfolded, setIsUnfolded] = useState(false);
+  // Mode d'affichage : true = Vue grille/tableau par défaut, false = Prisme 3D vertical
+  const [isUnfolded, setIsUnfolded] = useState(true);
 
   // Rotation et translation verticale du cylindre en 3D
   const [activeFaceIndex, setActiveFaceIndex] = useState(0);
@@ -2729,13 +2729,13 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '12px 16px',
-          paddingTop: 'max(12px, env(safe-area-inset-top))',
+          padding: '8px 12px',
+          paddingTop: 'max(8px, env(safe-area-inset-top))',
           borderBottom: pt.topbarBorder,
           background: pt.topbarBg,
           backdropFilter: 'blur(10px)',
           zIndex: 30,
-          gap: '10px',
+          gap: '8px',
           flexWrap: 'wrap'
         }}
       >
@@ -2979,7 +2979,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               style={{
                 position: 'relative',
                 width: `${faceWidth}px`,
-                height: 'min(76vh, 680px)',
+                height: 'calc(100% - 16px)',
                 transformStyle: 'preserve-3d',
                 transform: `translateY(${cylinderTranslateY}px) translateZ(${-prismRadius}px) rotateY(${-rotationAngle}deg)`,
                 transition:

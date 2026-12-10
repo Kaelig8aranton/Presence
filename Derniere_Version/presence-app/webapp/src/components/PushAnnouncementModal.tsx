@@ -16,7 +16,8 @@ export const PushAnnouncementModal: React.FC = () => {
     if (!user) return;
     const seen = localStorage.getItem(STORAGE_KEY);
     if (!seen) {
-      // Petite temporisation pour ne pas surprendre l'utilisateur au premier affichage
+      // Marquer immédiatement comme vu pour qu'il n'apparaisse qu'une seule fois sur cet appareil
+      localStorage.setItem(STORAGE_KEY, 'true');
       const timer = setTimeout(() => {
         setIsOpen(true);
       }, 1000);
