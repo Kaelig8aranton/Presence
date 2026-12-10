@@ -450,6 +450,7 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
   const [newPlayerId, setNewPlayerId] = useState<string>('');
   const [newFirstName, setNewFirstName] = useState('');
   const [newLastName, setNewLastName] = useState('');
+  const [newUserClubId, setNewUserClubId] = useState('');
   const [firstNameTouched, setFirstNameTouched] = useState(false);
 
   const handleUsernameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1094,6 +1095,21 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
       return;
     }
     try {
+      const myPidLocal = user?.playerId || '';
+      const adminClubsSet = new Set(
+        (data.clubMemberships || [])
+          .filter(m => m.playerId === myPidLocal && m.role === 'admin')
+          .map(m => m.clubId)
+      );
+      if (user?.role === 'admin' && adminClubsSet.size === 0) adminClubsSet.add('club_lagny');
+      const manageableUserClubs = (data.clubs || []).filter(
+        c => user?.isSuperAdmin || adminClubsSet.has(c.id)
+      );
+      const resolvedPrimaryClubId =
+        (newUserClubId && manageableUserClubs.some(c => c.id === newUserClubId))
+          ? newUserClubId
+          : (manageableUserClubs[0]?.id || 'club_lagny');
+
       const res = await fetch(`${API_URL}/auth/users`, {
         method: 'POST',
         headers: {
@@ -1106,7 +1122,8 @@ export const Settings: React.FC<{ isActiveView?: boolean }> = () => {
           role: newRole,
           playerId: newPlayerId || null,
           firstName: newFirstName.trim() || newUsername.trim(),
-          lastName: newLastName.trim()
+          lastName: newLastName.trim(),
+          primaryClubId: resolvedPrimaryClubId
         })
       });
       const resData = await res.json();
@@ -4280,7 +4297,7 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                       <div>
                         <label htmlFor="new-role" style={{ fontSize: '0.85rem', marginBottom: '4px' }}>Rôle* :</label>
                         <select 
@@ -4294,21 +4311,50 @@ const toggleAlarmDay = (alarmIndex: number, day: number) => {
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="new-player-id" style={{ fontSize: '0.85rem', marginBottom: '4px' }}>Associer à un joueur du club :</label>
-                        <select 
-                          id="new-player-id"
-                          value={newPlayerId}
-                          onChange={(e) => setNewPlayerId(e.target.value)}
-                          style={{ marginBottom: 0 }}
-                        >
-                          <option value="">-- Aucun joueur associé --</option>
-                          {sortedPlayers.map(p => (
-                            <option key={p.id} value={p.id}>
-                              {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`} (ID: {p.id})
-                            </option>
-                          ))}
-                        </select>
+                        <label htmlFor="new-user-club" style={{ fontSize: '0.85rem', marginBottom: '4px' }}>Club principal* :</label>
+                        {(() => {
+                          const manageableUserClubs = (data.clubs || []).filter(
+                            c => user?.isSuperAdmin || myAdminClubIds.has(c.id)
+                          );
+                          const currentVal =
+                            (newUserClubId && manageableUserClubs.some(c => c.id === newUserClubId))
+                              ? newUserClubId
+                              : (manageableUserClubs[0]?.id || 'club_lagny');
+                          return (
+                            <select
+                              id="new-user-club"
+                              value={currentVal}
+                              onChange={(e) => setNewUserClubId(e.target.value)}
+                              style={{ marginBottom: 0 }}
+                            >
+                              {manageableUserClubs.length > 0 ? (
+                                manageableUserClubs.map(c => (
+                                  <option key={c.id} value={c.id}>{c.name}</option>
+                                ))
+                              ) : (
+                                <option value="club_lagny">Lagny</option>
+                              )}
+                            </select>
+                          );
+                        })()}
                       </div>
+                    </div>
+
+                    <div style={{ marginBottom: '16px' }}>
+                      <label htmlFor="new-player-id" style={{ fontSize: '0.85rem', marginBottom: '4px' }}>Associer à un joueur existant (optionnel) :</label>
+                      <select 
+                        id="new-player-id"
+                        value={newPlayerId}
+                        onChange={(e) => setNewPlayerId(e.target.value)}
+                        style={{ marginBottom: 0 }}
+                      >
+                        <option value="">-- Créer un nouveau joueur --</option>
+                        {sortedPlayers.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {shortNamesMap[p.id] || `${p.firstName} ${p.lastName || ''}`} (ID: {p.id})
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <button type="submit" className="btn-primary" style={{ padding: '8px 16px' }}>

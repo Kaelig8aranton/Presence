@@ -891,7 +891,7 @@ app.get('/api/auth/users', authenticateToken, requireAdmin, async (req, res) => 
 
 // Admin: Create a new user (admin or player)
 app.post('/api/auth/users', authenticateToken, requireAdmin, async (req, res) => {
-  const { username, password, role, playerId, firstName, lastName } = req.body;
+  const { username, password, role, playerId, firstName, lastName, primaryClubId } = req.body;
   if (!username || !password || !role) {
     return res.status(400).json({ error: 'Champs username, password et role requis' });
   }
@@ -906,6 +906,11 @@ app.post('/api/auth/users', authenticateToken, requireAdmin, async (req, res) =>
 
   try {
     const db = await getDb();
+    const targetClubId = (primaryClubId && String(primaryClubId).trim()) || 'club_lagny';
+    if (!(await isClubAdminUser(db, req.user, targetClubId))) {
+      return res.status(403).json({ error: "Seul un administrateur de ce club (ou super-admin) peut créer un compte dans ce club." });
+    }
+
     const normalizedUsername = username.normalize('NFC').toLowerCase().trim();
     const existing = await db.get('SELECT id FROM users WHERE username = ?', [normalizedUsername]);
     if (existing) {
@@ -924,19 +929,29 @@ app.post('/api/auth/users', authenticateToken, requireAdmin, async (req, res) =>
       const pLast = (lastName || '').trim();
       
       await db.run(`
-        INSERT INTO players (id, first_name, last_name, arbitre, note, is_deleted)
-        VALUES (?, ?, ?, '0', NULL, 0)
-      `, [finalPlayerId, pFirst, pLast]);
+        INSERT INTO players (id, first_name, last_name, arbitre, note, primary_club_id, is_deleted)
+        VALUES (?, ?, ?, '0', NULL, ?, 0)
+      `, [finalPlayerId, pFirst, pLast, targetClubId]);
       
-      await logAction(db, req.user.id, req.user.username, 'CREATE', 'player', finalPlayerId, null, { firstName: pFirst, lastName: pLast });
+      await logAction(db, req.user.id, req.user.username, 'CREATE', 'player', finalPlayerId, null, { firstName: pFirst, lastName: pLast, primaryClubId: targetClubId });
+    } else if (primaryClubId) {
+      await db.run('UPDATE players SET primary_club_id = ? WHERE id = ?', [targetClubId, finalPlayerId]);
     }
+
+    // Associer le joueur au club sélectionné dans club_memberships
+    const clubRole = role === 'admin' ? 'admin' : 'player';
+    await db.run(`
+      INSERT INTO club_memberships (club_id, player_id, role, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(club_id, player_id) DO UPDATE SET role = excluded.role
+    `, [targetClubId, finalPlayerId, clubRole, Date.now()]);
 
     await db.run(`
       INSERT INTO users (id, username, password_hash, role, player_id)
       VALUES (?, ?, ?, ?, ?)
     `, [userId, normalizedUsername, hash, role, finalPlayerId]);
 
-    res.json({ success: true, userId, playerId: finalPlayerId });
+    res.json({ success: true, userId, playerId: finalPlayerId, primaryClubId: targetClubId });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
