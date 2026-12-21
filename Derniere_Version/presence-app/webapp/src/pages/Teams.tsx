@@ -2,13 +2,14 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ArrowLeft, Search, X } from 'lucide-react';
+import { Plus, ArrowLeft, Search, X, FileDown } from 'lucide-react';
 import { getSeasonFromDate, getDurationMinutes, formatMinutes, parseLocalDate, getStartOfWeek, getWeekNumber, getEventTotalMinutes, isPastEvent } from '../utils/dateUtils';
 import type { TeamData } from '../types';
 import { getPlayerShortNamesMap } from '../utils/nameUtils';
 import { TacticalHexagonView } from '../components/TacticalHexagonView';
 import { OnlineBadge } from '../components/OnlineBadge';
 import { TeamPrismNotebookModal, DashedCircleIcon } from '../components/TeamPrismNotebookModal';
+import { TeamExportModal } from '../components/TeamExportModal';
 
 export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = true }) => {
   const { data, addTeam, updateTeam, deleteTeam, updatePlayer } = useData();
@@ -20,6 +21,7 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
   
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [prismNotebookTeamId, setPrismNotebookTeamId] = useState<string | null>(null);
+  const [exportTeamId, setExportTeamId] = useState<string | null>(null);
   const [range, setRange] = useState<'week' | 'month' | 'season'>('week');
   const [statsFilter, setStatsFilter] = useState<'club' | 'les2' | 'hors_club'>('les2');
   const [showFormModal, setShowFormModal] = useState(false);
@@ -696,6 +698,30 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
               }}
             >
               <DashedCircleIcon size={20} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportTeamId(activeTeam.id_equipe)}
+              title={`Exporter les carnets (ZIP individuel ou Bilan PDF d'équipe) de ${activeTeam.name}`}
+              style={{
+                height: '36px',
+                padding: '0 12px',
+                borderRadius: '10px',
+                background: 'rgba(16, 185, 129, 0.14)',
+                border: '1px solid rgba(16, 185, 129, 0.4)',
+                color: '#10b981',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                margin: 0
+              }}
+            >
+              <FileDown size={16} />
+              <span>Export PDF / ZIP</span>
             </button>
           </div>
 
@@ -1601,6 +1627,16 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
           <TeamPrismNotebookModal
             team={prismTeam}
             onClose={() => setPrismNotebookTeamId(null)}
+          />
+        );
+      })()}
+      {exportTeamId && (() => {
+        const expTeam = data.teams.find(t => t.id_equipe === exportTeamId);
+        if (!expTeam) return null;
+        return (
+          <TeamExportModal
+            team={expTeam}
+            onClose={() => setExportTeamId(null)}
           />
         );
       })()}

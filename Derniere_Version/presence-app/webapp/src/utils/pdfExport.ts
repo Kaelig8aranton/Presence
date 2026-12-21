@@ -908,3 +908,1319 @@ export function downloadPlayerNotebookPdf(options: ExportPlayerNotebookPdfOption
     URL.revokeObjectURL(url);
   }, 60000);
 }
+
+// ============================================================================
+// PDF RÉCAPITULATIF D'ÉQUIPE (ANONYMISABLE + GRAPHES VECTORIELS + ANALYSE)
+// ============================================================================
+
+export interface TeamSummaryPlayerInput {
+  id: string;
+  firstName: string;
+  lastName?: string;
+  isCoach?: boolean;
+  sessions: PlayerPdfSessionRow[];
+}
+
+export interface ExportTeamSummaryPdfOptions {
+  teamName: string;
+  players: TeamSummaryPlayerInput[];
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  anonymized: boolean;
+  weeklyThresholdHours?: number; // ex: 10
+  minRepresentativeSessions?: number; // seuil de représentativité sur la plage
+  manualNonRepresentativeCount?: number; // si défini, les K joueurs les moins remplis sont marqués non représentatifs
+}
+
+export interface TeamSummaryPlayerMetric {
+  id: string;
+  displayName: string;
+  sessionCount: number;
+  totalMinutes: number;
+  clubMinutes: number;
+  persoMinutes: number;
+  weeklyAvgMinutes: number;
+  weeklyAvgHours: number;
+  activeWeeks: number;
+  regularityPct: number;
+  isRepresentative: boolean;
+  meetsThreshold: boolean;
+}
+
+export interface TeamSummaryAnalytics {
+  effectiveStartIso: string;
+  effectiveEndIso: string;
+  numDays: number;
+  numWeeks: number;
+  totalCalendarWeeks: number;
+  totalPlayers: number;
+  representativeCount: number;
+  nonRepresentativeCount: number;
+  aboveThresholdCount: number;
+  weeklyThresholdHours: number;
+  minRepresentativeSessions: number;
+  isManualNonRep: boolean;
+  meanWeeklyHours: number;
+  medianWeeklyHours: number;
+  stdDevWeeklyHours: number;
+  minWeeklyHours: number;
+  maxWeeklyHours: number;
+  topThirdAvgHours: number;
+  middleThirdAvgHours: number;
+  bottomThirdAvgHours: number;
+  avgRegularityPct: number;
+  clubPct: number;
+  persoPct: number;
+  totalTeamMinutes: number;
+  totalTeamSessions: number;
+  dispersionLabel: string;
+  trendLabel: string | null;
+  playerMetrics: TeamSummaryPlayerMetric[];
+  weeklyTimeline: { label: string; weekStartIso: string; totalMinutes: number; avgMinutesPerRep: number; sessions: number }[];
+  activityRows: { activity: string; count: number; totalMinutes: number; avgWeeklyPerRepMinutes: number; sharePct: number }[];
+  brackets: { label: string; count: number; pct: number; color: [number, number, number] }[];
+}
+
+function formatHoursShort(hours: number): string {
+  const totalMins = Math.max(0, Math.round(hours * 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  if (h === 0) return `${m}m`;
+  return m > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+}
+
+export function getDefaultMinRepresentativeSessions(numWeeks: number): number {
+  if (numWeeks <= 1.5) return 1;
+  return Math.max(2, Math.round(numWeeks * 0.5));
+}
+
+export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions): TeamSummaryAnalytics {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const effectiveStartIso = options.startDate || todayIso;
+  const effectiveEndIso = options.endDate || todayIso;
+  const startDt = parseIsoDateLocal(effectiveStartIso);
+  const endDt = parseIsoDateLocal(effectiveEndIso);
+  const diffMs = Math.max(0, endDt.getTime() - startDt.getTime());
+  const numDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1);
+  const numWeeks = Math.max(1, numDays / 7);
+
+  // Semaines civiles (Lundi -> Dimanche) dans l'ordre chronologique
+  const firstMonday = getMondayOfWeek(startDt <= endDt ? startDt : endDt);
+  const lastMonday = getMondayOfWeek(endDt >= startDt ? endDt : startDt);
+  const calendarWeekKeys: { weekStartIso: string; label: string }[] = [];
+  const cursor = new Date(firstMonday.getFullYear(), firstMonday.getMonth(), firstMonday.getDate());
+  let safety = 0;
+  while (cursor <= lastMonday && safety < 260) {
+    const iso = toIsoLocal(cursor);
+    const d = cursor.getDate();
+    const m = MONTHS_SHORT_FR[cursor.getMonth()] || '';
+    calendarWeekKeys.push({ weekStartIso: iso, label: `${d} ${m}` });
+    cursor.setDate(cursor.getDate() + 7);
+    safety++;
+  }
+  const totalCalendarWeeks = Math.max(1, calendarWeekKeys.length);
+
+  const weeklyThresholdHours =
+    options.weeklyThresholdHours !== undefined && options.weeklyThresholdHours > 0
+      ? options.weeklyThresholdHours
+      : 10;
+  const minRepresentativeSessions =
+    options.minRepresentativeSessions !== undefined && options.minRepresentativeSessions >= 1
+      ? Math.round(options.minRepresentativeSessions)
+      : getDefaultMinRepresentativeSessions(numWeeks);
+
+  const weeklyMap = new Map<string, { totalMinutes: number; sessions: number }>();
+  const actMap = new Map<string, { activity: string; count: number; totalMinutes: number }>();
+
+  let totalTeamMinutes = 0;
+  let totalClubMinutes = 0;
+  let totalPersoMinutes = 0;
+  let totalTeamSessions = 0;
+
+  const playerMetrics: TeamSummaryPlayerMetric[] = options.players.map(p => {
+    const filtered = (p.sessions || []).filter(s => {
+      if (!s.date) return false;
+      if (effectiveStartIso && s.date < effectiveStartIso) return false;
+      if (effectiveEndIso && s.date > effectiveEndIso) return false;
+      return true;
+    });
+
+    let pTotal = 0;
+    let pClub = 0;
+    let pPerso = 0;
+    const pWeeks = new Set<string>();
+
+    for (const s of filtered) {
+      const dur = Math.max(0, Number(s.duration) || 0);
+      pTotal += dur;
+      if (s.scope === 'team') {
+        pPerso += dur;
+      } else {
+        pClub += dur;
+      }
+      const monIso = toIsoLocal(getMondayOfWeek(parseIsoDateLocal(s.date)));
+      pWeeks.add(monIso);
+
+      const wk = weeklyMap.get(monIso);
+      if (wk) {
+        wk.totalMinutes += dur;
+        wk.sessions += 1;
+      } else {
+        weeklyMap.set(monIso, { totalMinutes: dur, sessions: 1 });
+      }
+
+      const cleanAct = (s.activity || 'Séance').replace(/^\u200B/, '').trim() || 'Séance';
+      const actKey = cleanAct.toLowerCase();
+      const existingAct = actMap.get(actKey);
+      if (existingAct) {
+        existingAct.count += 1;
+        existingAct.totalMinutes += dur;
+      } else {
+        actMap.set(actKey, { activity: cleanAct, count: 1, totalMinutes: dur });
+      }
+    }
+
+    totalTeamMinutes += pTotal;
+    totalClubMinutes += pClub;
+    totalPersoMinutes += pPerso;
+    totalTeamSessions += filtered.length;
+
+    const weeklyAvgMinutes = pTotal / numWeeks;
+    const weeklyAvgHours = weeklyAvgMinutes / 60;
+    const isRepresentative = filtered.length >= minRepresentativeSessions;
+    const regularityPct = Math.min(100, Math.round((pWeeks.size / totalCalendarWeeks) * 100));
+
+    return {
+      id: p.id,
+      displayName: `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Joueur',
+      sessionCount: filtered.length,
+      totalMinutes: pTotal,
+      clubMinutes: pClub,
+      persoMinutes: pPerso,
+      weeklyAvgMinutes,
+      weeklyAvgHours,
+      activeWeeks: pWeeks.size,
+      regularityPct,
+      isRepresentative,
+      meetsThreshold: weeklyAvgHours >= weeklyThresholdHours
+    };
+  });
+
+  // Si l'utilisateur a renseigné manuellement le nombre K de joueurs non représentatifs,
+  // on marque comme non représentatifs les K joueurs ayant le moins de séances (puis le moins de minutes).
+  const isManualNonRep =
+    options.manualNonRepresentativeCount !== undefined &&
+    options.manualNonRepresentativeCount !== null &&
+    !Number.isNaN(Number(options.manualNonRepresentativeCount));
+  if (isManualNonRep) {
+    const manualK = Math.max(0, Math.min(playerMetrics.length, Math.round(Number(options.manualNonRepresentativeCount))));
+    const rankedByActivity = [...playerMetrics].sort(
+      (a, b) => a.sessionCount - b.sessionCount || a.totalMinutes - b.totalMinutes
+    );
+    const nonRepIds = new Set(rankedByActivity.slice(0, manualK).map(p => p.id));
+    for (const p of playerMetrics) {
+      p.isRepresentative = !nonRepIds.has(p.id);
+    }
+  }
+
+  // Tri croissant par volume hebdomadaire pour le graphique de distribution
+  playerMetrics.sort((a, b) => a.weeklyAvgMinutes - b.weeklyAvgMinutes || a.sessionCount - b.sessionCount);
+
+  const repPlayers = playerMetrics.filter(p => p.isRepresentative);
+  const representativeCount = repPlayers.length;
+  const nonRepresentativeCount = playerMetrics.length - representativeCount;
+  const aboveThresholdCount = playerMetrics.filter(p => p.meetsThreshold).length;
+
+  const repHours = repPlayers.map(p => p.weeklyAvgHours).sort((a, b) => a - b);
+  const meanWeeklyHours =
+    repHours.length > 0 ? repHours.reduce((acc, v) => acc + v, 0) / repHours.length : 0;
+  const medianWeeklyHours =
+    repHours.length === 0
+      ? 0
+      : repHours.length % 2 === 1
+        ? repHours[Math.floor(repHours.length / 2)]
+        : (repHours[repHours.length / 2 - 1] + repHours[repHours.length / 2]) / 2;
+  const variance =
+    repHours.length > 1
+      ? repHours.reduce((acc, v) => acc + Math.pow(v - meanWeeklyHours, 2), 0) / repHours.length
+      : 0;
+  const stdDevWeeklyHours = Math.sqrt(variance);
+  const minWeeklyHours = repHours.length > 0 ? repHours[0] : 0;
+  const maxWeeklyHours = repHours.length > 0 ? repHours[repHours.length - 1] : 0;
+
+  const thirdSize = Math.max(1, Math.floor(repHours.length / 3));
+  const bottomThirdAvgHours =
+    repHours.length > 0
+      ? repHours.slice(0, thirdSize).reduce((a, b) => a + b, 0) / thirdSize
+      : 0;
+  const middleSlice = repHours.slice(thirdSize, repHours.length - thirdSize);
+  const middleThirdAvgHours =
+    middleSlice.length > 0
+      ? middleSlice.reduce((a, b) => a + b, 0) / middleSlice.length
+      : medianWeeklyHours;
+  const topThirdAvgHours =
+    repHours.length > 0
+      ? repHours.slice(repHours.length - thirdSize).reduce((a, b) => a + b, 0) / thirdSize
+      : 0;
+
+  const avgRegularityPct =
+    repPlayers.length > 0
+      ? Math.round(repPlayers.reduce((acc, p) => acc + p.regularityPct, 0) / repPlayers.length)
+      : 0;
+
+  const clubPct = totalTeamMinutes > 0 ? Math.round((totalClubMinutes / totalTeamMinutes) * 100) : 0;
+  const persoPct = totalTeamMinutes > 0 ? 100 - clubPct : 0;
+
+  // Diagnostic d'homogénéité / dispersion
+  const cv = meanWeeklyHours > 0 ? stdDevWeeklyHours / meanWeeklyHours : 0;
+  let dispersionLabel: string;
+  if (representativeCount < 2) {
+    dispersionLabel = 'Données insuffisantes (< 2 joueurs représentatifs) pour évaluer la dispersion du groupe.';
+  } else if (cv < 0.25) {
+    dispersionLabel = `Groupe homogène (écart-type ${formatHoursShort(stdDevWeeklyHours)}/sem) : les volumes sont bien regroupés autour de la médiane (${formatHoursShort(medianWeeklyHours)}/sem).`;
+  } else if (cv < 0.45) {
+    dispersionLabel = `Dispersion modérée (écart-type ${formatHoursShort(stdDevWeeklyHours)}/sem) : écart progressif de ${formatHoursShort(minWeeklyHours)} à ${formatHoursShort(maxWeeklyHours)}/sem.`;
+  } else {
+    dispersionLabel = `Groupe hétérogène / polarisé (écart-type ${formatHoursShort(stdDevWeeklyHours)}/sem) : le tiers le plus actif tourne à ${formatHoursShort(topThirdAvgHours)}/sem, le tiers du milieu à ${formatHoursShort(middleThirdAvgHours)}/sem, contre ${formatHoursShort(bottomThirdAvgHours)}/sem pour le tiers le moins actif.`;
+  }
+
+  const denomRep = Math.max(1, representativeCount || playerMetrics.length);
+  const weeklyTimeline = calendarWeekKeys.map(wk => {
+    const entry = weeklyMap.get(wk.weekStartIso);
+    const mins = entry?.totalMinutes || 0;
+    return {
+      label: wk.label,
+      weekStartIso: wk.weekStartIso,
+      totalMinutes: mins,
+      avgMinutesPerRep: Math.round(mins / denomRep),
+      sessions: entry?.sessions || 0
+    };
+  });
+
+  // Tendance 1re moitié vs 2e moitié si >= 4 semaines
+  let trendLabel: string | null = null;
+  if (weeklyTimeline.length >= 4) {
+    const half = Math.floor(weeklyTimeline.length / 2);
+    const firstHalfAvg =
+      weeklyTimeline.slice(0, half).reduce((a, w) => a + w.totalMinutes, 0) / half;
+    const secondHalfAvg =
+      weeklyTimeline.slice(half).reduce((a, w) => a + w.totalMinutes, 0) /
+      (weeklyTimeline.length - half);
+    if (firstHalfAvg > 0) {
+      const pctDelta = Math.round(((secondHalfAvg - firstHalfAvg) / firstHalfAvg) * 100);
+      if (pctDelta >= 8) {
+        trendLabel = `Tendance en hausse (+${pctDelta}% de volume moyen sur la 2e moitié de la période).`;
+      } else if (pctDelta <= -8) {
+        trendLabel = `Tendance en baisse (${pctDelta}% de volume moyen sur la 2e moitié de la période).`;
+      } else {
+        trendLabel = `Volume globalement stable entre la 1re et la 2e moitié de la période (${pctDelta >= 0 ? '+' : ''}${pctDelta}%).`;
+      }
+    }
+  }
+
+  const activityRows = Array.from(actMap.values())
+    .sort((a, b) => b.totalMinutes - a.totalMinutes || b.count - a.count)
+    .map(a => ({
+      activity: a.activity,
+      count: a.count,
+      totalMinutes: a.totalMinutes,
+      avgWeeklyPerRepMinutes: Math.round(a.totalMinutes / numWeeks / denomRep),
+      sharePct: totalTeamMinutes > 0 ? Math.round((a.totalMinutes / totalTeamMinutes) * 100) : 0
+    }));
+
+  // Tranches de volume anonymisées (adaptées au seuil choisi)
+  const lowCut = Math.max(1, Math.round(weeklyThresholdHours * 0.35));
+  const midCut = Math.max(lowCut + 1, Math.round(weeklyThresholdHours * 0.7));
+  const totalN = Math.max(1, playerMetrics.length);
+  const cNonRep = nonRepresentativeCount;
+  const cLow = repPlayers.filter(p => p.weeklyAvgHours < lowCut).length;
+  const cMid = repPlayers.filter(p => p.weeklyAvgHours >= lowCut && p.weeklyAvgHours < midCut).length;
+  const cNear = repPlayers.filter(p => p.weeklyAvgHours >= midCut && p.weeklyAvgHours < weeklyThresholdHours).length;
+  const cAbove = repPlayers.filter(p => p.weeklyAvgHours >= weeklyThresholdHours).length;
+
+  const brackets: { label: string; count: number; pct: number; color: [number, number, number] }[] = [
+    {
+      label: isManualNonRep
+        ? 'Données insuffisantes (non représentatifs)'
+        : `Données insuffisantes (< ${minRepresentativeSessions} séances)`,
+      count: cNonRep,
+      pct: Math.round((cNonRep / totalN) * 100),
+      color: [0.58, 0.64, 0.72]
+    },
+    { label: `< ${lowCut}h / semaine`, count: cLow, pct: Math.round((cLow / totalN) * 100), color: [0.92, 0.55, 0.2] },
+    { label: `${lowCut}h à ${midCut}h / semaine`, count: cMid, pct: Math.round((cMid / totalN) * 100), color: [0.23, 0.51, 0.96] },
+    { label: `${midCut}h à ${weeklyThresholdHours}h / semaine`, count: cNear, pct: Math.round((cNear / totalN) * 100), color: [0.39, 0.4, 0.95] },
+    { label: `>= ${weeklyThresholdHours}h / semaine (objectif atteint)`, count: cAbove, pct: Math.round((cAbove / totalN) * 100), color: [0.06, 0.68, 0.45] }
+  ];
+
+  return {
+    effectiveStartIso,
+    effectiveEndIso,
+    numDays,
+    numWeeks,
+    totalCalendarWeeks,
+    totalPlayers: playerMetrics.length,
+    representativeCount,
+    nonRepresentativeCount,
+    aboveThresholdCount,
+    weeklyThresholdHours,
+    minRepresentativeSessions,
+    isManualNonRep,
+    meanWeeklyHours,
+    medianWeeklyHours,
+    stdDevWeeklyHours,
+    minWeeklyHours,
+    maxWeeklyHours,
+    topThirdAvgHours,
+    middleThirdAvgHours,
+    bottomThirdAvgHours,
+    avgRegularityPct,
+    clubPct,
+    persoPct,
+    totalTeamMinutes,
+    totalTeamSessions,
+    dispersionLabel,
+    trendLabel,
+    playerMetrics,
+    weeklyTimeline,
+    activityRows,
+    brackets
+  };
+}
+
+/**
+ * Construit le PDF A4 vectoriel de bilan d'équipe (anonymisé ou nominatif),
+ * avec synthèses chiffrées, 3 graphiques vectoriels et tableaux de synthèse.
+ */
+export function generateTeamSummaryPdfBytes(options: ExportTeamSummaryPdfOptions): Uint8Array {
+  const stats = computeTeamSummaryAnalytics(options);
+  const PAGE_W = 595.28;
+  const PAGE_H = 841.89;
+  const MARGIN_X = 32;
+  const CONTENT_W = PAGE_W - MARGIN_X * 2;
+  const BOTTOM_LIMIT = PAGE_H - 42;
+
+  const pagesOps: string[][] = [];
+  let ops: string[] = [];
+  let cursorY = 0;
+
+  const pdfY = (topY: number) => PAGE_H - topY;
+  const push = (cmd: string) => ops.push(cmd);
+
+  const drawRect = (
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    fillRgb?: [number, number, number],
+    strokeRgb?: [number, number, number],
+    strokeWidth = 0.5
+  ) => {
+    const y = PAGE_H - topY - h;
+    push('q');
+    if (fillRgb) push(`${fillRgb[0].toFixed(3)} ${fillRgb[1].toFixed(3)} ${fillRgb[2].toFixed(3)} rg`);
+    if (strokeRgb) {
+      push(`${strokeRgb[0].toFixed(3)} ${strokeRgb[1].toFixed(3)} ${strokeRgb[2].toFixed(3)} RG`);
+      push(`${strokeWidth.toFixed(2)} w`);
+    }
+    push(`${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re`);
+    if (fillRgb && strokeRgb) push('B');
+    else if (fillRgb) push('f');
+    else if (strokeRgb) push('S');
+    push('Q');
+  };
+
+  const drawLine = (
+    x1: number,
+    topY1: number,
+    x2: number,
+    topY2: number,
+    rgb: [number, number, number],
+    width = 0.6,
+    dash?: [number, number]
+  ) => {
+    push('q');
+    push(`${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} RG`);
+    push(`${width.toFixed(2)} w`);
+    if (dash) push(`[${dash[0]} ${dash[1]}] 0 d`);
+    push(`${x1.toFixed(2)} ${pdfY(topY1).toFixed(2)} m ${x2.toFixed(2)} ${pdfY(topY2).toFixed(2)} l S`);
+    push('Q');
+  };
+
+  const drawCircle = (
+    cx: number,
+    topCy: number,
+    r: number,
+    fillRgb: [number, number, number],
+    strokeRgb?: [number, number, number],
+    strokeWidth = 0.6
+  ) => {
+    const cy = pdfY(topCy);
+    const k = 0.55228475 * r;
+    push('q');
+    push(`${fillRgb[0].toFixed(3)} ${fillRgb[1].toFixed(3)} ${fillRgb[2].toFixed(3)} rg`);
+    if (strokeRgb) {
+      push(`${strokeRgb[0].toFixed(3)} ${strokeRgb[1].toFixed(3)} ${strokeRgb[2].toFixed(3)} RG`);
+      push(`${strokeWidth.toFixed(2)} w`);
+    }
+    push(`${(cx + r).toFixed(2)} ${cy.toFixed(2)} m`);
+    push(`${(cx + r).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + r).toFixed(2)} ${cx.toFixed(2)} ${(cy + r).toFixed(2)} c`);
+    push(`${(cx - k).toFixed(2)} ${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - r).toFixed(2)} ${cy.toFixed(2)} c`);
+    push(`${(cx - r).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - r).toFixed(2)} ${cx.toFixed(2)} ${(cy - r).toFixed(2)} c`);
+    push(`${(cx + k).toFixed(2)} ${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + r).toFixed(2)} ${cy.toFixed(2)} c`);
+    push(strokeRgb ? 'B' : 'f');
+    push('Q');
+  };
+
+  const drawText = (
+    text: string,
+    x: number,
+    topY: number,
+    fontSize: number,
+    rgb: [number, number, number],
+    bold = false
+  ) => {
+    push('q');
+    push('BT');
+    push(`/${bold ? 'F2' : 'F1'} ${fontSize.toFixed(1)} Tf`);
+    push(`${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} rg`);
+    push(`1 0 0 1 ${x.toFixed(2)} ${pdfY(topY).toFixed(2)} Tm`);
+    push(`${toPdfWinAnsiLiteral(text)} Tj`);
+    push('ET');
+    push('Q');
+  };
+
+  type RichWord = { text: string; bold: boolean };
+  const wrapRichText = (input: string, maxWidth: number, fontSize: number): RichWord[][] => {
+    // Parse *gras* segments en mots typés
+    const parts = input.split(/(\*[^*]+\*)/g).filter(Boolean);
+    const words: RichWord[] = [];
+    for (const part of parts) {
+      const isBold = part.startsWith('*') && part.endsWith('*') && part.length > 2;
+      const clean = (isBold ? part.slice(1, -1) : part).replace(/\s+/g, ' ');
+      const splitWords = clean.split(' ').filter(Boolean);
+      for (const w of splitWords) {
+        words.push({ text: w, bold: isBold });
+      }
+    }
+    const lines: RichWord[][] = [];
+    let currentLine: RichWord[] = [];
+    let currentW = 0;
+    const spaceW = measureHelveticaWidth(' ', fontSize, false);
+
+    for (const w of words) {
+      const ww = measureHelveticaWidth(w.text, fontSize, w.bold);
+      if (currentLine.length > 0 && currentW + spaceW + ww > maxWidth) {
+        lines.push(currentLine);
+        currentLine = [w];
+        currentW = ww;
+      } else {
+        if (currentLine.length > 0) currentW += spaceW;
+        currentLine.push(w);
+        currentW += ww;
+      }
+    }
+    if (currentLine.length > 0) lines.push(currentLine);
+    return lines.length > 0 ? lines : [[{ text: '', bold: false }]];
+  };
+
+  const drawRichLine = (
+    line: RichWord[],
+    x: number,
+    topY: number,
+    fontSize: number,
+    rgb: [number, number, number]
+  ) => {
+    // Regrouper les mots consécutifs de même style (gras/normal) et émettre toute la ligne
+    // dans un unique bloc BT...ET pour laisser le moteur PDF avancer le curseur avec
+    // les métriques exactes d'Helvetica (zéro espace doublé ou mot collé).
+    const runs: { text: string; bold: boolean }[] = [];
+    line.forEach((w, idx) => {
+      const prefix = idx > 0 ? ' ' : '';
+      const last = runs[runs.length - 1];
+      if (last && last.bold === w.bold) {
+        last.text += prefix + w.text;
+      } else {
+        runs.push({ text: prefix + w.text, bold: w.bold });
+      }
+    });
+    if (runs.length === 0) return;
+
+    push('q');
+    push('BT');
+    push(`${rgb[0].toFixed(3)} ${rgb[1].toFixed(3)} ${rgb[2].toFixed(3)} rg`);
+    push(`1 0 0 1 ${x.toFixed(2)} ${pdfY(topY).toFixed(2)} Tm`);
+    runs.forEach(run => {
+      push(`/${run.bold ? 'F2' : 'F1'} ${fontSize.toFixed(1)} Tf`);
+      push(`${toPdfWinAnsiLiteral(run.text)} Tj`);
+    });
+    push('ET');
+    push('Q');
+  };
+
+  const startNewPage = (isFirst: boolean) => {
+    if (ops.length > 0) pagesOps.push(ops);
+    ops = [];
+    if (isFirst) {
+      drawRect(0, 0, PAGE_W, 82, [0.06, 0.1, 0.2]);
+      drawRect(0, 82, PAGE_W, 3, options.anonymized ? [0.06, 0.72, 0.5] : [0.23, 0.51, 0.96]);
+
+      const title = `Bilan d'équipe — ${options.teamName}`;
+      drawText(title, MARGIN_X, 34, 17, [1, 1, 1], true);
+
+      const badgeText = options.anonymized ? 'VERSION ANONYMISÉE' : 'VERSION NOMINATIVE';
+      const badgeW = measureHelveticaWidth(badgeText, 7.5, true) + 14;
+      drawRect(
+        PAGE_W - MARGIN_X - badgeW,
+        19,
+        badgeW,
+        17,
+        options.anonymized ? [0.06, 0.65, 0.45] : [0.23, 0.51, 0.96]
+      );
+      drawText(badgeText, PAGE_W - MARGIN_X - badgeW + 7, 30, 7.5, [1, 1, 1], true);
+
+      const weeksStr =
+        Math.abs(stats.numWeeks - Math.round(stats.numWeeks)) < 0.1
+          ? `${Math.round(stats.numWeeks)} semaine${Math.round(stats.numWeeks) > 1 ? 's' : ''}`
+          : `${stats.numWeeks.toFixed(1).replace('.', ',')} semaines`;
+      drawText(
+        `Période : du ${formatShortFrDate(stats.effectiveStartIso)} au ${formatShortFrDate(stats.effectiveEndIso)} (${weeksStr}) • Effectif analysé : ${stats.totalPlayers} joueur${stats.totalPlayers > 1 ? 's' : ''}`,
+        MARGIN_X,
+        54,
+        9.2,
+        [0.72, 0.82, 0.98],
+        false
+      );
+      const genDate = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+      drawText(`Édité le ${genDate}`, MARGIN_X, 70, 8, [0.6, 0.68, 0.78], false);
+      cursorY = 98;
+    } else {
+      drawRect(0, 0, PAGE_W, 34, [0.95, 0.97, 0.99]);
+      drawLine(0, 34, PAGE_W, 34, [0.85, 0.89, 0.94], 0.6);
+      drawText(
+        `Bilan d'équipe — ${options.teamName}${options.anonymized ? ' (Anonyme)' : ''}`,
+        MARGIN_X,
+        22,
+        9.5,
+        [0.15, 0.2, 0.3],
+        true
+      );
+      drawText(
+        `${formatShortFrDate(stats.effectiveStartIso)} -> ${formatShortFrDate(stats.effectiveEndIso)}`,
+        PAGE_W - MARGIN_X - 150,
+        22,
+        8.5,
+        [0.42, 0.48, 0.56],
+        false
+      );
+      cursorY = 48;
+    }
+  };
+
+  const ensureSpace = (neededH: number) => {
+    if (cursorY + neededH > BOTTOM_LIMIT) {
+      startNewPage(false);
+    }
+  };
+
+  const drawSectionHeading = (title: string, subtitle?: string) => {
+    ensureSpace(subtitle ? 36 : 24);
+    drawRect(MARGIN_X, cursorY, 3.5, 13, [0.23, 0.51, 0.96]);
+    drawText(title, MARGIN_X + 9, cursorY + 10.5, 11, [0.09, 0.14, 0.24], true);
+    cursorY += 17;
+    if (subtitle) {
+      drawText(subtitle, MARGIN_X + 9, cursorY + 6, 8, [0.42, 0.48, 0.56], false);
+      cursorY += 13;
+    }
+  };
+
+  // --- PAGE 1 ---
+  startNewPage(true);
+
+  // 1) 4 Cartes KPI
+  const cardGap = 8;
+  const cardW = (CONTENT_W - cardGap * 3) / 4;
+  const cardH = 52;
+  const kpis = [
+    {
+      label: 'MOYENNE / SEMAINE',
+      value: formatHoursShort(stats.meanWeeklyHours),
+      sub: `Médiane : ${formatHoursShort(stats.medianWeeklyHours)}/sem`,
+      accent: [0.23, 0.51, 0.96] as [number, number, number]
+    },
+    {
+      label: `OBJECTIF >= ${stats.weeklyThresholdHours}H/SEM`,
+      value: `${stats.aboveThresholdCount} / ${stats.totalPlayers}`,
+      sub: `${stats.totalPlayers > 0 ? Math.round((stats.aboveThresholdCount / stats.totalPlayers) * 100) : 0}% de l'effectif`,
+      accent: [0.06, 0.68, 0.45] as [number, number, number]
+    },
+    {
+      label: 'CLUB VS HORS-CLUB',
+      value: `${stats.clubPct}% / ${stats.persoPct}%`,
+      sub: `Total : ${formatTotalHours(stats.totalTeamMinutes)}`,
+      accent: [0.55, 0.36, 0.96] as [number, number, number]
+    },
+    {
+      label: 'DONNÉES INSUFFISANTES',
+      value: `${stats.nonRepresentativeCount} / ${stats.totalPlayers}`,
+      sub: stats.isManualNonRep
+        ? 'Défini manuellement'
+        : `Seuil : < ${stats.minRepresentativeSessions} séance${stats.minRepresentativeSessions > 1 ? 's' : ''}`,
+      accent: [0.92, 0.55, 0.2] as [number, number, number]
+    }
+  ];
+
+  kpis.forEach((k, idx) => {
+    const cx = MARGIN_X + idx * (cardW + cardGap);
+    drawRect(cx, cursorY, cardW, cardH, [0.97, 0.98, 1.0], [0.87, 0.9, 0.95], 0.6);
+    drawRect(cx, cursorY, cardW, 3, k.accent);
+    drawText(k.label, cx + 8, cursorY + 14, 6.8, [0.42, 0.48, 0.58], true);
+    drawText(k.value, cx + 8, cursorY + 32, 13.5, [0.08, 0.13, 0.22], true);
+    drawText(k.sub, cx + 8, cursorY + 45, 7.2, [0.42, 0.48, 0.58], false);
+  });
+  cursorY += cardH + 14;
+
+  // 2) Bloc Synthèse intelligente (constats clés avec mise en forme et gras)
+  type InsightEntry = { text: string; subBullets?: string[] };
+  const cvVal = stats.meanWeeklyHours > 0 ? stats.stdDevWeeklyHours / stats.meanWeeklyHours : 0;
+  let dispersionEntry: InsightEntry;
+  if (stats.representativeCount < 2) {
+    dispersionEntry = {
+      text: '*Données insuffisantes* (< 2 joueurs représentatifs) pour évaluer la dispersion du groupe.'
+    };
+  } else if (cvVal < 0.25) {
+    dispersionEntry = {
+      text: `*Groupe homogène* (écart-type ${formatHoursShort(stats.stdDevWeeklyHours)}/sem) : les volumes sont bien regroupés autour de la médiane (${formatHoursShort(stats.medianWeeklyHours)}/sem).`
+    };
+  } else if (cvVal < 0.45) {
+    dispersionEntry = {
+      text: `*Dispersion modérée* (écart-type ${formatHoursShort(stats.stdDevWeeklyHours)}/sem) : écart progressif de ${formatHoursShort(stats.minWeeklyHours)} à ${formatHoursShort(stats.maxWeeklyHours)}/sem.`
+    };
+  } else {
+    dispersionEntry = {
+      text: `*Groupe hétérogène / polarisé* (écart-type ${formatHoursShort(stats.stdDevWeeklyHours)}/sem) :`,
+      subBullets: [
+        `le tiers le plus actif tourne à ${formatHoursShort(stats.topThirdAvgHours)}/sem,`,
+        `le tiers du milieu à ${formatHoursShort(stats.middleThirdAvgHours)}/sem,`,
+        `contre ${formatHoursShort(stats.bottomThirdAvgHours)}/sem pour le tiers le moins actif.`
+      ]
+    };
+  }
+
+  const insightEntries: InsightEntry[] = [
+    {
+      text: `*${stats.aboveThresholdCount} joueur${stats.aboveThresholdCount > 1 ? 's' : ''} sur ${stats.totalPlayers}* ${stats.aboveThresholdCount > 1 ? 'ont dépassé' : 'a dépassé'} les ${stats.weeklyThresholdHours}h/semaine en moyenne sur la période.`
+    },
+    {
+      text:
+        stats.nonRepresentativeCount > 0
+          ? `*${stats.nonRepresentativeCount} joueur${stats.nonRepresentativeCount > 1 ? 's' : ''} sur ${stats.totalPlayers}* ${stats.nonRepresentativeCount > 1 ? "n'ont pas suffisamment renseigné" : "n'a pas suffisamment renseigné"} leur carnet${stats.isManualNonRep ? '' : ` (< ${stats.minRepresentativeSessions} séance${stats.minRepresentativeSessions > 1 ? 's' : ''})`} pour avoir des données représentatives.`
+          : `*Tous les joueurs* (${stats.totalPlayers}/${stats.totalPlayers}) ont suffisamment renseigné leur carnet pour des données représentatives.`
+    },
+    dispersionEntry,
+    {
+      text: `Régularité moyenne (joueurs représentatifs) : ${stats.avgRegularityPct}% des semaines actives.`
+    },
+    {
+      text: `Répartition du volume : ${stats.clubPct}% entraînements club et ${stats.persoPct}% investissement hors-club.`
+    }
+  ];
+  if (stats.trendLabel) {
+    insightEntries.push({ text: stats.trendLabel });
+  }
+
+  const preparedInsights = insightEntries.map(entry => ({
+    mainLines: wrapRichText(entry.text, CONTENT_W - 28, 8.4),
+    subLines: (entry.subBullets || []).map(sb => wrapRichText(sb, CONTENT_W - 44, 8.2))
+  }));
+
+  const boxH =
+    22 +
+    preparedInsights.reduce((acc, item) => {
+      const mainH = item.mainLines.length * 11;
+      const subH = item.subLines.reduce((sAcc, sl) => sAcc + sl.length * 10.5 + 1.5, 0);
+      return acc + mainH + subH + 4;
+    }, 0) +
+    6;
+
+  ensureSpace(boxH + 10);
+  drawRect(MARGIN_X, cursorY, CONTENT_W, boxH, [0.96, 0.98, 0.99], [0.82, 0.88, 0.96], 0.7);
+  drawRect(MARGIN_X, cursorY, 3.5, boxH, [0.06, 0.68, 0.45]);
+  drawText('Points clés & lecture rapide', MARGIN_X + 12, cursorY + 14, 9.5, [0.08, 0.14, 0.24], true);
+  let iy = cursorY + 27;
+  preparedInsights.forEach(item => {
+    drawCircle(MARGIN_X + 14, iy - 2.5, 2, [0.23, 0.51, 0.96]);
+    item.mainLines.forEach(line => {
+      drawRichLine(line, MARGIN_X + 21, iy, 8.4, [0.16, 0.22, 0.32]);
+      iy += 11;
+    });
+    item.subLines.forEach(subLineList => {
+      drawText('-', MARGIN_X + 26, iy, 8.2, [0.32, 0.38, 0.48], true);
+      subLineList.forEach(sl => {
+        drawRichLine(sl, MARGIN_X + 34, iy, 8.2, [0.22, 0.28, 0.38]);
+        iy += 10.5;
+      });
+      iy += 1.5;
+    });
+    iy += 4;
+  });
+  cursorY += boxH + 16;
+
+  // 3) GRAPHE 1 : Distribution des joueurs (Volume hebdomadaire moyen trié)
+  drawSectionHeading(
+    'Distribution du volume hebdomadaire par joueur',
+    options.anonymized
+      ? 'Chaque barre représente un joueur anonyme, trié du moins actif au plus actif (aucun nom affiché).'
+      : 'Joueurs triés du volume hebdomadaire moyen le plus faible au plus élevé.'
+  );
+
+  const chart1H = 165;
+  ensureSpace(chart1H + 22);
+  const c1X = MARGIN_X + 34;
+  const c1Y = cursorY + 8;
+  const c1W = CONTENT_W - 44;
+  const c1H = 122;
+
+  drawRect(MARGIN_X, cursorY, CONTENT_W, chart1H, [0.99, 0.995, 1.0], [0.88, 0.91, 0.95], 0.6);
+
+  const maxH1 = Math.max(
+    stats.weeklyThresholdHours * 1.15,
+    ...stats.playerMetrics.map(p => p.weeklyAvgHours * 1.15),
+    4
+  );
+  const yStep = maxH1 <= 6 ? 1 : maxH1 <= 12 ? 2 : maxH1 <= 20 ? 4 : 5;
+  const yCeil = Math.ceil(maxH1 / yStep) * yStep;
+
+  // Grille horizontale Y
+  for (let v = 0; v <= yCeil; v += yStep) {
+    const py = c1Y + c1H - (v / yCeil) * c1H;
+    drawLine(c1X, py, c1X + c1W, py, [0.9, 0.92, 0.96], 0.5);
+    drawText(`${v}h`, MARGIN_X + 6, py + 3, 7.2, [0.48, 0.54, 0.62], false);
+  }
+  // Axes
+  drawLine(c1X, c1Y, c1X, c1Y + c1H, [0.65, 0.7, 0.78], 0.7);
+  drawLine(c1X, c1Y + c1H, c1X + c1W, c1Y + c1H, [0.65, 0.7, 0.78], 0.7);
+
+  // Barres + points pour chaque joueur
+  const nBars = Math.max(1, stats.playerMetrics.length);
+  const slotW = c1W / nBars;
+  const barW = Math.min(24, Math.max(6, slotW * 0.56));
+
+  stats.playerMetrics.forEach((p, idx) => {
+    const cx = c1X + slotW * idx + slotW / 2;
+    const hPx = Math.max(1.5, (p.weeklyAvgHours / yCeil) * c1H);
+    const barTop = c1Y + c1H - hPx;
+    const fillColor: [number, number, number] = !p.isRepresentative
+      ? [0.76, 0.8, 0.86]
+      : p.meetsThreshold
+        ? [0.06, 0.68, 0.45]
+        : [0.23, 0.51, 0.96];
+
+    drawRect(cx - barW / 2, barTop, barW, hPx, fillColor);
+    drawCircle(cx, barTop, 2.3, fillColor, [1, 1, 1], 0.5);
+
+    // Valeur au-dessus si lisible
+    if (nBars <= 18 && p.weeklyAvgHours > 0) {
+      const valTxt = formatHoursShort(p.weeklyAvgHours);
+      const tw = measureHelveticaWidth(valTxt, 6.2, false);
+      drawText(valTxt, cx - tw / 2, Math.max(c1Y + 6, barTop - 4), 6.2, [0.3, 0.36, 0.46], false);
+    }
+
+    // Étiquette axe X (anonyme = numéro ou rien ; nominatif = prénom court)
+    if (!options.anonymized) {
+      const firstOnly = p.displayName.split(' ')[0].slice(0, nBars > 14 ? 5 : 8);
+      const tw = measureHelveticaWidth(firstOnly, 6.4, false);
+      drawText(firstOnly, cx - tw / 2, c1Y + c1H + 10, 6.4, [0.35, 0.42, 0.52], false);
+    } else if (nBars <= 24) {
+      const numLbl = `#${idx + 1}`;
+      const tw = measureHelveticaWidth(numLbl, 6.2, false);
+      drawText(numLbl, cx - tw / 2, c1Y + c1H + 10, 6.2, [0.55, 0.6, 0.68], false);
+    }
+  });
+
+  // Ligne seuil objectif (vert pointillé)
+  const threshY = c1Y + c1H - (stats.weeklyThresholdHours / yCeil) * c1H;
+  drawLine(c1X, threshY, c1X + c1W, threshY, [0.05, 0.58, 0.38], 1.0, [4, 3]);
+  drawText(`Seuil ${stats.weeklyThresholdHours}h/sem`, c1X + 4, threshY - 3, 7, [0.04, 0.5, 0.32], true);
+
+  // Ligne moyenne équipe (bleu pointillé)
+  if (stats.representativeCount > 0) {
+    const meanY = c1Y + c1H - (stats.meanWeeklyHours / yCeil) * c1H;
+    drawLine(c1X, meanY, c1X + c1W, meanY, [0.16, 0.38, 0.85], 0.9, [2, 2]);
+    const meanLbl = `Moy. ${formatHoursShort(stats.meanWeeklyHours)}`;
+    const mlw = measureHelveticaWidth(meanLbl, 6.8, true);
+    drawText(meanLbl, c1X + c1W - mlw - 4, meanY - 3, 6.8, [0.16, 0.38, 0.85], true);
+  }
+
+  // Légende sous le graphe 1
+  const legY = c1Y + c1H + 24;
+  let lx = MARGIN_X + 12;
+  const legendItems: { label: string; color: [number, number, number] }[] = [
+    { label: `>= ${stats.weeklyThresholdHours}h/sem`, color: [0.06, 0.68, 0.45] },
+    { label: `< ${stats.weeklyThresholdHours}h/sem (représentatif)`, color: [0.23, 0.51, 0.96] },
+    {
+      label: stats.isManualNonRep
+        ? 'Données insuffisantes (non représentatifs)'
+        : `Données insuffisantes (< ${stats.minRepresentativeSessions} séances)`,
+      color: [0.76, 0.8, 0.86]
+    }
+  ];
+  legendItems.forEach(item => {
+    drawRect(lx, legY - 6, 8, 7, item.color);
+    drawText(item.label, lx + 11, legY, 7.2, [0.35, 0.42, 0.52], false);
+    lx += measureHelveticaWidth(item.label, 7.2, false) + 24;
+  });
+
+  cursorY += chart1H + 16;
+
+  // 4) GRAPHE 2 : Nuage de points (Régularité % semaines actives vs Volume h/sem)
+  drawSectionHeading(
+    'Nuage de profils : Régularité vs Volume hebdomadaire',
+    'Permet de voir si le groupe est regroupé ou scindé (en haut à droite : réguliers & volumineux ; en bas à gauche : peu renseignés).'
+  );
+
+  const chart2H = 184;
+  ensureSpace(chart2H + 16);
+  drawRect(MARGIN_X, cursorY, CONTENT_W, chart2H, [0.99, 0.995, 1.0], [0.88, 0.91, 0.95], 0.6);
+
+  const sX = MARGIN_X + 36;
+  const sY = cursorY + 14;
+  const sW = CONTENT_W - 52;
+  const sH = 140;
+
+  // Quadrants visuels légers (séparation à 50% régularité et moyenne/seuil)
+  const midX = sX + sW * 0.5;
+  const midY = sY + sH - (Math.min(yCeil, stats.meanWeeklyHours || stats.weeklyThresholdHours / 2) / yCeil) * sH;
+  drawLine(midX, sY, midX, sY + sH, [0.86, 0.9, 0.95], 0.6, [3, 3]);
+  drawLine(sX, midY, sX + sW, midY, [0.86, 0.9, 0.95], 0.6, [3, 3]);
+
+  // Libellés discrets des 4 quadrants
+  drawText('Pics / irrégulier', sX + 4, sY + 10, 6.5, [0.62, 0.68, 0.76], false);
+  drawText('Régulier & volumineux', sX + sW - 78, sY + 10, 6.5, [0.06, 0.55, 0.38], true);
+  drawText('Peu actif / incomplet', sX + 4, sY + sH - 4, 6.5, [0.62, 0.68, 0.76], false);
+  drawText('Régulier modéré', sX + sW - 58, sY + sH - 4, 6.5, [0.45, 0.52, 0.64], false);
+
+  // Axes X (0%..100%) et Y (0..yCeil)
+  drawLine(sX, sY, sX, sY + sH, [0.65, 0.7, 0.78], 0.7);
+  drawLine(sX, sY + sH, sX + sW, sY + sH, [0.65, 0.7, 0.78], 0.7);
+  for (let pct = 0; pct <= 100; pct += 25) {
+    const px = sX + (pct / 100) * sW;
+    drawLine(px, sY + sH, px, sY + sH + 3, [0.65, 0.7, 0.78], 0.6);
+    drawText(`${pct}%`, px - 7, sY + sH + 12, 6.8, [0.48, 0.54, 0.62], false);
+  }
+  drawText('Semaines actives (%)', sX + sW / 2 - 36, sY + sH + 23, 7.2, [0.4, 0.46, 0.56], true);
+
+  for (let v = 0; v <= yCeil; v += yStep) {
+    const py = sY + sH - (v / yCeil) * sH;
+    drawText(`${v}h`, MARGIN_X + 8, py + 3, 6.8, [0.48, 0.54, 0.62], false);
+  }
+
+  // Points joueurs (d'abord tous les points, puis étiquettes anti-superposition en mode nominatif)
+  const seenCoords = new Map<string, number>();
+  const plottedPoints = stats.playerMetrics.map(p => {
+    const key = `${p.regularityPct}_${Math.round(p.weeklyAvgHours * 4)}`;
+    const dupIdx = seenCoords.get(key) || 0;
+    seenCoords.set(key, dupIdx + 1);
+    const jitterX = dupIdx === 0 ? 0 : ((dupIdx % 2 === 1 ? 1 : -1) * Math.ceil(dupIdx / 2) * 4.5);
+    const px = Math.max(sX + 6, Math.min(sX + sW - 6, sX + (p.regularityPct / 100) * sW + jitterX));
+    const py = Math.max(sY + 6, Math.min(sY + sH - 6, sY + sH - (p.weeklyAvgHours / yCeil) * sH));
+    const col: [number, number, number] = !p.isRepresentative
+      ? [0.68, 0.73, 0.8]
+      : p.meetsThreshold
+        ? [0.06, 0.68, 0.45]
+        : [0.23, 0.51, 0.96];
+    drawCircle(px, py, 4.0, col, [1, 1, 1], 0.8);
+    return { p, px, py };
+  });
+
+  if (!options.anonymized) {
+    type Box = { x1: number; y1: number; x2: number; y2: number };
+    const occupied: Box[] = [
+      // Réserver les zones des 4 libellés de quadrants
+      { x1: sX, y1: sY, x2: sX + 75, y2: sY + 14 },
+      { x1: sX + sW - 86, y1: sY, x2: sX + sW, y2: sY + 14 },
+      { x1: sX, y1: sY + sH - 13, x2: sX + 85, y2: sY + sH },
+      { x1: sX + sW - 66, y1: sY + sH - 13, x2: sX + sW, y2: sY + sH }
+    ];
+    // Réserver les cercles des points pour éviter qu'un texte passe sur un point voisin
+    plottedPoints.forEach(pt => {
+      occupied.push({ x1: pt.px - 4.5, y1: pt.py - 4.5, x2: pt.px + 4.5, y2: pt.py + 4.5 });
+    });
+
+    const overlapArea = (a: Box, b: Box) => {
+      const ix = Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
+      const iy = Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+      return ix * iy;
+    };
+
+    const lblFontSize = 6.6;
+    const lblH = 8.8;
+    // Trier de haut en bas pour une répartition naturelle des groupes denses
+    const sortedForLabels = [...plottedPoints].sort((a, b) => a.py - b.py || a.px - b.px);
+
+    sortedForLabels.forEach(({ p, px, py }) => {
+      const lbl = p.displayName.split(' ')[0].slice(0, 12);
+      const lw = measureHelveticaWidth(lbl, lblFontSize, false) + 2;
+
+      const candidates: { tx: number; ty: number; far: boolean }[] = [
+        { tx: px + 7, ty: py + 2.2, far: false }, // droite
+        { tx: px - 7 - lw, ty: py + 2.2, far: false }, // gauche
+        { tx: px + 6, ty: py - 7.5, far: false }, // haut-droite
+        { tx: px - 6 - lw, ty: py - 7.5, far: false }, // haut-gauche
+        { tx: px + 6, ty: py + 11.5, far: false }, // bas-droite
+        { tx: px - 6 - lw, ty: py + 11.5, far: false }, // bas-gauche
+        { tx: px - lw / 2, ty: py - 8.5, far: false }, // au-dessus
+        { tx: px - lw / 2, ty: py + 12.5, far: false }, // en-dessous
+        { tx: px + 14, ty: py - 13, far: true },
+        { tx: px - 14 - lw, ty: py - 13, far: true },
+        { tx: px + 14, ty: py + 16.5, far: true },
+        { tx: px - 14 - lw, ty: py + 16.5, far: true },
+        { tx: px - 22 - lw, ty: py + 2.2, far: true },
+        { tx: px + 22, ty: py + 2.2, far: true },
+        { tx: px - 14 - lw, ty: py - 21, far: true },
+        { tx: px + 14, ty: py - 21, far: true },
+        { tx: px - 14 - lw, ty: py + 24, far: true },
+        { tx: px + 14, ty: py + 24, far: true }
+      ];
+
+      let best = candidates[0];
+      let bestScore = Infinity;
+
+      for (const cand of candidates) {
+        const clampedX = Math.max(sX + 3, Math.min(sX + sW - lw - 2, cand.tx));
+        const clampedY = Math.max(sY + 8, Math.min(sY + sH - 2, cand.ty));
+        const box: Box = {
+          x1: clampedX - 1.5,
+          y1: clampedY - lblH + 1.5,
+          x2: clampedX + lw + 1.5,
+          y2: clampedY + 2
+        };
+        let penalty = cand.far ? 2 : 0;
+        for (const occ of occupied) {
+          penalty += overlapArea(box, occ) * 10;
+        }
+        if (penalty < bestScore) {
+          bestScore = penalty;
+          best = { tx: clampedX, ty: clampedY, far: cand.far || Math.hypot(clampedX - px, clampedY - py) > 16 };
+          if (penalty === 0) break;
+        }
+      }
+
+      // Trait fin de rappel si l'étiquette a dû être décalée pour éviter une superposition
+      const anchorX = best.tx + lw / 2 < px ? best.tx + lw : best.tx;
+      const anchorY = best.ty - 2.2;
+      if (best.far || Math.hypot(anchorX - px, anchorY - py) > 10) {
+        drawLine(px, py, anchorX, anchorY, [0.68, 0.74, 0.82], 0.45);
+      }
+
+      drawText(lbl, best.tx, best.ty, lblFontSize, [0.18, 0.24, 0.34], false);
+      occupied.push({
+        x1: best.tx - 1.5,
+        y1: best.ty - lblH + 1.5,
+        x2: best.tx + lw + 1.5,
+        y2: best.ty + 2
+      });
+    });
+  }
+
+  cursorY += chart2H + 16;
+
+  // 5) GRAPHE 3 : Évolution hebdomadaire de l'équipe (si >= 2 semaines)
+  if (stats.weeklyTimeline.length >= 2) {
+    drawSectionHeading(
+      'Évolution hebdomadaire (moyenne par joueur représentatif)',
+      'Permet de repérer les pics de charge, semaines de compétition ou creux (vacances).'
+    );
+    const chart3H = 112;
+    ensureSpace(chart3H + 16);
+    drawRect(MARGIN_X, cursorY, CONTENT_W, chart3H, [0.99, 0.995, 1.0], [0.88, 0.91, 0.95], 0.6);
+
+    const wX = MARGIN_X + 34;
+    const wY = cursorY + 10;
+    const wW = CONTENT_W - 44;
+    const wH = 78;
+    const maxWkH = Math.max(
+      ...stats.weeklyTimeline.map(w => (w.avgMinutesPerRep / 60) * 1.15),
+      2
+    );
+    const wkCeil = Math.ceil(maxWkH);
+    drawLine(wX, wY, wX, wY + wH, [0.65, 0.7, 0.78], 0.7);
+    drawLine(wX, wY + wH, wX + wW, wY + wH, [0.65, 0.7, 0.78], 0.7);
+    drawText(`${wkCeil}h`, MARGIN_X + 8, wY + 5, 6.8, [0.48, 0.54, 0.62], false);
+    drawText(`${Math.round(wkCeil / 2)}h`, MARGIN_X + 8, wY + wH / 2 + 3, 6.8, [0.48, 0.54, 0.62], false);
+    drawText('0h', MARGIN_X + 12, wY + wH + 2, 6.8, [0.48, 0.54, 0.62], false);
+
+    const nw = stats.weeklyTimeline.length;
+    const wSlot = wW / nw;
+    const wBar = Math.min(22, Math.max(4, wSlot * 0.6));
+    const labelEvery = nw > 14 ? Math.ceil(nw / 10) : 1;
+
+    stats.weeklyTimeline.forEach((wk, i) => {
+      const hVal = wk.avgMinutesPerRep / 60;
+      const barH = Math.max(1, (hVal / wkCeil) * wH);
+      const bx = wX + i * wSlot + (wSlot - wBar) / 2;
+      drawRect(bx, wY + wH - barH, wBar, barH, [0.39, 0.4, 0.95]);
+      if (i % labelEvery === 0 || i === nw - 1) {
+        const tw = measureHelveticaWidth(wk.label, 6.2, false);
+        drawText(wk.label, bx + wBar / 2 - tw / 2, wY + wH + 11, 6.2, [0.42, 0.48, 0.56], false);
+      }
+    });
+
+    cursorY += chart3H + 16;
+  }
+
+  // 6) Tableau Répartition par activité (équipe entière)
+  if (stats.activityRows.length > 0) {
+    drawSectionHeading(
+      'Répartition des activités sur la période',
+      'Volume cumulé de toute l\'équipe et moyenne hebdomadaire par joueur représentatif.'
+    );
+    const cols = [MARGIN_X, MARGIN_X + 190, MARGIN_X + 260, MARGIN_X + 355, MARGIN_X + 465];
+    const drawActHeader = () => {
+      drawRect(MARGIN_X, cursorY, CONTENT_W, 20, [0.09, 0.14, 0.24]);
+      drawText('ACTIVITÉ', cols[0] + 6, cursorY + 13, 7.6, [1, 1, 1], true);
+      drawText('SÉANCES', cols[1] + 6, cursorY + 13, 7.6, [1, 1, 1], true);
+      drawText('TOTAL ÉQUIPE', cols[2] + 6, cursorY + 13, 7.6, [1, 1, 1], true);
+      drawText('MOY./JOUEUR/SEM', cols[3] + 6, cursorY + 13, 7.6, [1, 1, 1], true);
+      drawText('PART', cols[4] + 6, cursorY + 13, 7.6, [1, 1, 1], true);
+      cursorY += 20;
+    };
+    ensureSpace(44);
+    drawActHeader();
+
+    stats.activityRows.slice(0, 15).forEach((row, idx) => {
+      if (cursorY + 18 > BOTTOM_LIMIT) {
+        startNewPage(false);
+        drawActHeader();
+      }
+      drawRect(MARGIN_X, cursorY, CONTENT_W, 18, idx % 2 === 0 ? [1, 1, 1] : [0.97, 0.98, 1.0]);
+      drawLine(MARGIN_X, cursorY + 18, MARGIN_X + CONTENT_W, cursorY + 18, [0.9, 0.92, 0.96], 0.4);
+      drawText(row.activity.slice(0, 32), cols[0] + 6, cursorY + 12, 8.2, [0.1, 0.15, 0.24], true);
+      drawText(String(row.count), cols[1] + 6, cursorY + 12, 8.2, [0.3, 0.36, 0.46], false);
+      drawText(formatTotalHours(row.totalMinutes), cols[2] + 6, cursorY + 12, 8.2, [0.1, 0.15, 0.24], false);
+      drawText(`${formatDurationMinutes(row.avgWeeklyPerRepMinutes)} / sem`, cols[3] + 6, cursorY + 12, 8.2, [0.05, 0.48, 0.34], true);
+      drawText(`${row.sharePct}%`, cols[4] + 6, cursorY + 12, 8.2, [0.3, 0.36, 0.46], true);
+      cursorY += 18;
+    });
+    cursorY += 14;
+  }
+
+  // 7) Dernier bloc : Tranches anonymes (si anonymisé) OU Tableau nominatif individuel
+  if (options.anonymized) {
+    drawSectionHeading(
+      'Répartition de l\'effectif par tranches de volume',
+      'Vue 100% anonyme du nombre de joueurs par palier hebdomadaire.'
+    );
+    ensureSpace(stats.brackets.length * 22 + 26);
+    drawRect(MARGIN_X, cursorY, CONTENT_W, 20, [0.09, 0.14, 0.24]);
+    drawText('TRANCHE DE VOLUME', MARGIN_X + 8, cursorY + 13, 7.6, [1, 1, 1], true);
+    drawText('EFFECTIF', MARGIN_X + 260, cursorY + 13, 7.6, [1, 1, 1], true);
+    drawText('RÉPARTITION VISUELLE', MARGIN_X + 345, cursorY + 13, 7.6, [1, 1, 1], true);
+    cursorY += 20;
+
+    stats.brackets.forEach((b, idx) => {
+      drawRect(MARGIN_X, cursorY, CONTENT_W, 20, idx % 2 === 0 ? [1, 1, 1] : [0.97, 0.98, 1.0]);
+      drawLine(MARGIN_X, cursorY + 20, MARGIN_X + CONTENT_W, cursorY + 20, [0.9, 0.92, 0.96], 0.4);
+      drawRect(MARGIN_X + 8, cursorY + 6, 7, 8, b.color);
+      drawText(b.label, MARGIN_X + 20, cursorY + 13, 8.2, [0.12, 0.17, 0.26], false);
+      drawText(`${b.count} / ${stats.totalPlayers} (${b.pct}%)`, MARGIN_X + 260, cursorY + 13, 8.2, [0.12, 0.17, 0.26], true);
+      const trackW = 165;
+      drawRect(MARGIN_X + 345, cursorY + 6, trackW, 8, [0.92, 0.94, 0.97]);
+      if (b.pct > 0) {
+        drawRect(MARGIN_X + 345, cursorY + 6, Math.max(3, (b.pct / 100) * trackW), 8, b.color);
+      }
+      cursorY += 20;
+    });
+  } else {
+    drawSectionHeading(
+      'Synthèse individuelle par joueur',
+      'Classée du volume hebdomadaire moyen le plus élevé au plus faible.'
+    );
+    const pCols = [MARGIN_X, MARGIN_X + 145, MARGIN_X + 195, MARGIN_X + 265, MARGIN_X + 335, MARGIN_X + 415, MARGIN_X + 465];
+    const drawPlayerHeader = () => {
+      drawRect(MARGIN_X, cursorY, CONTENT_W, 20, [0.09, 0.14, 0.24]);
+      drawText('JOUEUR', pCols[0] + 6, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('SÉANCES', pCols[1] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('TOTAL', pCols[2] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('MOY./SEM', pCols[3] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('CLUB / PERSO', pCols[4] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('RÉGUL.', pCols[5] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('STATUT', pCols[6] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      cursorY += 20;
+    };
+    ensureSpace(44);
+    drawPlayerHeader();
+
+    const sortedDesc = [...stats.playerMetrics].sort((a, b) => b.weeklyAvgMinutes - a.weeklyAvgMinutes);
+    sortedDesc.forEach((p, idx) => {
+      if (cursorY + 18 > BOTTOM_LIMIT) {
+        startNewPage(false);
+        drawPlayerHeader();
+      }
+      drawRect(MARGIN_X, cursorY, CONTENT_W, 18, idx % 2 === 0 ? [1, 1, 1] : [0.97, 0.98, 1.0]);
+      drawLine(MARGIN_X, cursorY + 18, MARGIN_X + CONTENT_W, cursorY + 18, [0.9, 0.92, 0.96], 0.4);
+      drawText(p.displayName.slice(0, 24), pCols[0] + 6, cursorY + 12, 8, [0.1, 0.15, 0.24], true);
+      drawText(String(p.sessionCount), pCols[1] + 4, cursorY + 12, 8, [0.3, 0.36, 0.46], false);
+      drawText(formatTotalHours(p.totalMinutes), pCols[2] + 4, cursorY + 12, 8, [0.15, 0.2, 0.3], false);
+      drawText(
+        `${formatHoursShort(p.weeklyAvgHours)}/s`,
+        pCols[3] + 4,
+        cursorY + 12,
+        8,
+        p.meetsThreshold ? [0.05, 0.52, 0.35] : [0.15, 0.2, 0.3],
+        true
+      );
+      drawText(
+        `${formatHoursShort(p.clubMinutes / 60)} / ${formatHoursShort(p.persoMinutes / 60)}`,
+        pCols[4] + 4,
+        cursorY + 12,
+        7.5,
+        [0.35, 0.42, 0.52],
+        false
+      );
+      drawText(`${p.regularityPct}%`, pCols[5] + 4, cursorY + 12, 8, [0.3, 0.36, 0.46], false);
+      drawText(
+        !p.isRepresentative ? 'Insuff.' : p.meetsThreshold ? 'Objectif' : 'OK',
+        pCols[6] + 4,
+        cursorY + 12,
+        7.5,
+        !p.isRepresentative ? [0.75, 0.42, 0.1] : p.meetsThreshold ? [0.05, 0.55, 0.36] : [0.23, 0.51, 0.96],
+        true
+      );
+      cursorY += 18;
+    });
+  }
+
+  // 8) Bloc Méthodologie & formules explicatives en fin de PDF
+  cursorY += 14;
+  drawSectionHeading(
+    'Méthodologie & explication des indicateurs',
+    'Formules et conventions utilisées pour calculer les statistiques de ce bilan.'
+  );
+
+  const methodologyItems: string[] = [
+    '*Moyenne hebdomadaire :* Durée totale cumulée sur la plage divisée par le nombre de semaines (nb de jours / 7, minimum 1 semaine). Calculée sur les joueurs représentatifs uniquement.',
+    '*Médiane :* Valeur centrale qui sépare les joueurs représentatifs en deux moitiés égales (50 % au-dessus, 50 % en dessous). Contrairement à la moyenne, elle n\'est pas faussée par un profil extrême.',
+    '*Écart-type (dispersion) :* Racine carrée de la moyenne des carrés des écarts à la moyenne — formule : sigma = sqrt( (1/N) * somme( (xi - moyenne)^2 ) ). Plus il est faible, plus les joueurs ont des volumes proches ; plus il est grand, plus les écarts entre joueurs sont marqués.',
+    '*Homogénéité du groupe (coefficient de variation CV = écart-type / moyenne) :* CV < 25 % = Groupe homogène ; 25 % à 45 % = Dispersion modérée ; >= 45 % = Groupe hétérogène / polarisé.',
+    '*Tiers (plus actif / milieu / moins actif) :* Les joueurs représentatifs sont classés par volume hebdomadaire croissant puis répartis en 3 groupes de taille égale ; on affiche la moyenne de chaque tiers.',
+    '*Régularité (% de semaines actives) :* (Nombre de semaines civiles avec au moins 1 séance / Nombre total de semaines civiles sur la période) * 100.',
+    '*Tendance (1re vs 2e moitié) :* ((Volume moyen 2e moitié - Volume moyen 1re moitié) / Volume moyen 1re moitié) * 100. Hausse si >= +8 %, baisse si <= -8 %, stable entre les deux.',
+    stats.isManualNonRep
+      ? `*Joueurs non représentatifs :* Les ${stats.nonRepresentativeCount} joueur(s) ayant le moins de séances sur la période ont été exclus des moyennes, médiane, écart-type et tiers (paramétrage manuel).`
+      : `*Joueurs non représentatifs :* Joueurs ayant moins de ${stats.minRepresentativeSessions} séance(s) enregistrée(s) sur la période (seuil automatique selon la durée). Ils sont affichés en gris sur les graphes et exclus des moyennes, médiane, écart-type et tiers.`
+  ];
+
+  const wrappedMeth = methodologyItems.map(txt => wrapRichText(txt, CONTENT_W - 24, 7.6));
+  const methH = 14 + wrappedMeth.reduce((acc, lines) => acc + lines.length * 9.8 + 4, 0) + 4;
+  ensureSpace(methH + 8);
+  drawRect(MARGIN_X, cursorY, CONTENT_W, methH, [0.97, 0.98, 0.995], [0.85, 0.89, 0.94], 0.6);
+  let my = cursorY + 13;
+  wrappedMeth.forEach(lines => {
+    drawCircle(MARGIN_X + 10, my - 2.2, 1.6, [0.42, 0.48, 0.58]);
+    lines.forEach(line => {
+      drawRichLine(line, MARGIN_X + 16, my, 7.6, [0.24, 0.3, 0.4]);
+      my += 9.8;
+    });
+    my += 4;
+  });
+  cursorY += methH + 8;
+
+  if (ops.length > 0) pagesOps.push(ops);
+
+  // Pied de page avec watermark cliquable
+  const totalPages = pagesOps.length;
+  const watermarkUrl = 'https://presence.baranton.com';
+  const watermarkWidth = measureHelveticaWidth(watermarkUrl, 7.6, true);
+
+  pagesOps.forEach((pageOpList, pageIdx) => {
+    ops = pageOpList;
+    drawLine(MARGIN_X, PAGE_H - 30, PAGE_W - MARGIN_X, PAGE_H - 30, [0.87, 0.9, 0.94], 0.5);
+    drawText(watermarkUrl, MARGIN_X, PAGE_H - 18, 7.6, [0.22, 0.45, 0.82], true);
+    drawLine(MARGIN_X, PAGE_H - 16.2, MARGIN_X + watermarkWidth, PAGE_H - 16.2, [0.22, 0.45, 0.82], 0.45);
+    drawText(
+      `— Bilan équipe ${options.teamName}${options.anonymized ? ' (Anonyme)' : ''} (${formatShortFrDate(stats.effectiveStartIso)} au ${formatShortFrDate(stats.effectiveEndIso)})`,
+      MARGIN_X + watermarkWidth + 4,
+      PAGE_H - 18,
+      7.6,
+      [0.5, 0.55, 0.62],
+      false
+    );
+    drawText(`Page ${pageIdx + 1} / ${totalPages}`, PAGE_W - MARGIN_X - 48, PAGE_H - 18, 7.6, [0.5, 0.55, 0.62], true);
+  });
+
+  const objects: string[] = [];
+  const pageObjNums: number[] = [];
+
+  for (let i = 0; i < totalPages; i++) {
+    const pageObjNum = 6 + i * 2;
+    const contentObjNum = 7 + i * 2;
+    pageObjNums.push(pageObjNum);
+
+    const streamContent = pagesOps[i].join('\n');
+    objects[pageObjNum] =
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W.toFixed(2)} ${PAGE_H.toFixed(2)}] ` +
+      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Annots [5 0 R] /Contents ${contentObjNum} 0 R >>`;
+    objects[contentObjNum] = `<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream`;
+  }
+
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objects[2] = `<< /Type /Pages /Kids [${pageObjNums.map(n => `${n} 0 R`).join(' ')}] /Count ${totalPages} >>`;
+  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  objects[5] = `<< /Type /Annot /Subtype /Link /Rect [${MARGIN_X.toFixed(2)} 10.00 ${(MARGIN_X + watermarkWidth + 2).toFixed(2)} 26.00] /Border [0 0 0] /A << /Type /Action /S /URI /URI (${watermarkUrl}) >> >>`;
+
+  const maxObjNum = 5 + totalPages * 2;
+  let pdfStr = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  const offsets: number[] = [0];
+
+  for (let objNum = 1; objNum <= maxObjNum; objNum++) {
+    offsets[objNum] = pdfStr.length;
+    pdfStr += `${objNum} 0 obj\n${objects[objNum]}\nendobj\n`;
+  }
+
+  const xrefOffset = pdfStr.length;
+  pdfStr += `xref\n0 ${maxObjNum + 1}\n`;
+  pdfStr += '0000000000 65535 f \n';
+  for (let objNum = 1; objNum <= maxObjNum; objNum++) {
+    pdfStr += `${String(offsets[objNum]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdfStr += `trailer\n<< /Size ${maxObjNum + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+
+  const bytes = new Uint8Array(pdfStr.length);
+  for (let i = 0; i < pdfStr.length; i++) {
+    bytes[i] = pdfStr.charCodeAt(i) & 0xff;
+  }
+  return bytes;
+}
+
+export function downloadTeamSummaryPdf(options: ExportTeamSummaryPdfOptions): void {
+  const pdfBytes = generateTeamSummaryPdfBytes(options);
+  const blob = new Blob([pdfBytes as any], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+
+  const safeTeam = (options.teamName || 'Equipe')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const modeSuffix = options.anonymized ? '_Anonyme' : '';
+  const filename = `Bilan_Equipe_${safeTeam || 'Equipe'}${modeSuffix}_${options.startDate}_au_${options.endDate}.pdf`;
+
+  const link = document.createElement('a');
+  link.style.display = 'none';
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  link.addEventListener('click', ev => ev.stopPropagation());
+  document.body.appendChild(link);
+  link.click();
+
+  window.setTimeout(() => {
+    if (link.parentNode) link.parentNode.removeChild(link);
+  }, 400);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60000);
+}
