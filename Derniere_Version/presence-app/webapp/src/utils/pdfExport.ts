@@ -12,6 +12,7 @@ export interface PlayerPdfSessionRow {
   activity: string; // ex: "Musculation"
   duration: number; // en minutes (avec retards/départs déduits)
   rawDuration?: number; // en minutes (durée brute sans déduction des retards/départs)
+  lateMinutes?: number; // durée de retard sur la séance en minutes (0 si ponctuel)
   intensity?: number; // 0..10
   comment?: string;
   scope?: 'club' | 'team';
@@ -533,27 +534,37 @@ export function generatePlayerNotebookPdfBytes(options: ExportPlayerNotebookPdfO
   subParts.push(`Extrait le ${exportDateStr}`);
   drawText(subParts.join('  •  '), MARGIN_X + 14, 67, 8.5, [0.64, 0.7, 0.78], false);
 
-  // 3 cartes de synthèse globale (sans intensité moyenne)
+  // Calcul des retards sur la période
+  const lateSessions = filteredSessions.filter(s => (s.lateMinutes || 0) > 0);
+  const lateCount = lateSessions.length;
+  const totalLateMinutes = lateSessions.reduce((acc, s) => acc + Math.max(0, Number(s.lateMinutes) || 0), 0);
+
+  // 4 cartes de synthèse globale (sans intensité moyenne, avec retards)
   const kpiTop = 88;
   const kpiH = 42;
-  const gap = 8;
-  const cardW = (CONTENT_W - gap * 2) / 3;
+  const gap = 7;
+  const cardW = (CONTENT_W - gap * 3) / 4;
 
   const kpis = [
     {
-      label: 'PÉRIODE SÉLECTIONNÉE',
-      value: `${formatShortFrDate(breakdown.effectiveStartIso)} -> ${formatShortFrDate(breakdown.effectiveEndIso)}`,
-      sub: `${breakdown.numDays} jour(s) • ${weeksFormatted}`
+      label: 'PÉRIODE',
+      value: `${formatShortFrDate(breakdown.effectiveStartIso)}`,
+      sub: `au ${formatShortFrDate(breakdown.effectiveEndIso)} (${weeksFormatted})`
     },
     {
       label: 'TEMPS DE SPORT TOTAL',
       value: formatTotalHours(breakdown.totalMinutes),
-      sub: `Sur ${totalSessions} séance(s) (${persoSessionsCount} hors club, ${clubSessionsCount} club)`
+      sub: `${totalSessions} séances (${persoSessionsCount} perso, ${clubSessionsCount} club)`
     },
     {
-      label: 'MOYENNE HEBDOMADAIRE GLOBALE',
+      label: 'MOYENNE / SEMAINE',
       value: `${formatTotalHours(breakdown.weeklyAvgTotalMinutes)} / sem`,
-      sub: 'Toutes activités confondues sur la plage'
+      sub: 'Toutes activités confondues'
+    },
+    {
+      label: 'RETARDS CUMULÉS',
+      value: lateCount > 0 ? `${lateCount} retard${lateCount > 1 ? 's' : ''}` : 'Aucun retard',
+      sub: lateCount > 0 ? `Durée totale : ${formatTotalHours(totalLateMinutes)}` : 'Ponctualité 100 %'
     }
   ];
 
@@ -943,6 +954,8 @@ export interface TeamSummaryPlayerMetric {
   weeklyAvgHours: number;
   activeWeeks: number;
   regularityPct: number;
+  lateCount: number;
+  totalLateMinutes: number;
   isRepresentative: boolean;
   meetsThreshold: boolean;
 }
@@ -973,6 +986,9 @@ export interface TeamSummaryAnalytics {
   persoPct: number;
   totalTeamMinutes: number;
   totalTeamSessions: number;
+  totalTeamLateCount: number;
+  totalTeamLateMinutes: number;
+  playersWithLateCount: number;
   dispersionLabel: string;
   trendLabel: string | null;
   playerMetrics: TeamSummaryPlayerMetric[];
@@ -1036,6 +1052,8 @@ export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions
   let totalClubMinutes = 0;
   let totalPersoMinutes = 0;
   let totalTeamSessions = 0;
+  let totalTeamLateCount = 0;
+  let totalTeamLateMinutes = 0;
 
   const playerMetrics: TeamSummaryPlayerMetric[] = options.players.map(p => {
     const filtered = (p.sessions || []).filter(s => {
@@ -1048,6 +1066,8 @@ export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions
     let pTotal = 0;
     let pClub = 0;
     let pPerso = 0;
+    let pLateCount = 0;
+    let pLateMins = 0;
     const pWeeks = new Set<string>();
 
     for (const s of filtered) {
@@ -1057,6 +1077,11 @@ export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions
         pPerso += dur;
       } else {
         pClub += dur;
+      }
+      const lateM = Math.max(0, Number(s.lateMinutes) || 0);
+      if (lateM > 0) {
+        pLateCount += 1;
+        pLateMins += lateM;
       }
       const monIso = toIsoLocal(getMondayOfWeek(parseIsoDateLocal(s.date)));
       pWeeks.add(monIso);
@@ -1084,6 +1109,8 @@ export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions
     totalClubMinutes += pClub;
     totalPersoMinutes += pPerso;
     totalTeamSessions += filtered.length;
+    totalTeamLateCount += pLateCount;
+    totalTeamLateMinutes += pLateMins;
 
     const weeklyAvgMinutes = pTotal / numWeeks;
     const weeklyAvgHours = weeklyAvgMinutes / 60;
@@ -1101,6 +1128,8 @@ export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions
       weeklyAvgHours,
       activeWeeks: pWeeks.size,
       regularityPct,
+      lateCount: pLateCount,
+      totalLateMinutes: pLateMins,
       isRepresentative,
       meetsThreshold: weeklyAvgHours >= weeklyThresholdHours
     };
@@ -1279,6 +1308,9 @@ export function computeTeamSummaryAnalytics(options: ExportTeamSummaryPdfOptions
     persoPct,
     totalTeamMinutes,
     totalTeamSessions,
+    totalTeamLateCount,
+    totalTeamLateMinutes,
+    playersWithLateCount: playerMetrics.filter(p => p.lateCount > 0).length,
     dispersionLabel,
     trendLabel,
     playerMetrics,
@@ -1623,6 +1655,12 @@ export function generateTeamSummaryPdfBytes(options: ExportTeamSummaryPdfOptions
     },
     {
       text: `Répartition du volume : ${stats.clubPct}% entraînements club et ${stats.persoPct}% investissement hors-club.`
+    },
+    {
+      text:
+        stats.totalTeamLateCount > 0
+          ? `*Retards cumulés (équipe) :* ${stats.totalTeamLateCount} retard${stats.totalTeamLateCount > 1 ? 's' : ''} pour un total de *${formatTotalHours(stats.totalTeamLateMinutes)}* (${stats.playersWithLateCount} joueur${stats.playersWithLateCount > 1 ? 's' : ''} concerné${stats.playersWithLateCount > 1 ? 's' : ''} sur ${stats.totalPlayers}).`
+          : '*Retards cumulés (équipe) :* Aucun retard enregistré sur la période (ponctualité 100 %).'
     }
   ];
   if (stats.trendLabel) {
@@ -2034,18 +2072,19 @@ export function generateTeamSummaryPdfBytes(options: ExportTeamSummaryPdfOptions
   } else {
     drawSectionHeading(
       'Synthèse individuelle par joueur',
-      'Classée du volume hebdomadaire moyen le plus élevé au plus faible.'
+      'Classée du volume hebdomadaire moyen le plus élevé au plus faible (inclut le nombre et le cumul des retards).'
     );
-    const pCols = [MARGIN_X, MARGIN_X + 145, MARGIN_X + 195, MARGIN_X + 265, MARGIN_X + 335, MARGIN_X + 415, MARGIN_X + 465];
+    const pCols = [MARGIN_X, MARGIN_X + 120, MARGIN_X + 162, MARGIN_X + 216, MARGIN_X + 272, MARGIN_X + 344, MARGIN_X + 388, MARGIN_X + 474];
     const drawPlayerHeader = () => {
       drawRect(MARGIN_X, cursorY, CONTENT_W, 20, [0.09, 0.14, 0.24]);
-      drawText('JOUEUR', pCols[0] + 6, cursorY + 13, 7.4, [1, 1, 1], true);
-      drawText('SÉANCES', pCols[1] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
-      drawText('TOTAL', pCols[2] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
-      drawText('MOY./SEM', pCols[3] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
-      drawText('CLUB / PERSO', pCols[4] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
-      drawText('RÉGUL.', pCols[5] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
-      drawText('STATUT', pCols[6] + 4, cursorY + 13, 7.4, [1, 1, 1], true);
+      drawText('JOUEUR', pCols[0] + 5, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('SÉAN.', pCols[1] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('TOTAL', pCols[2] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('MOY./S', pCols[3] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('CLUB / PERSO', pCols[4] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('RÉG.', pCols[5] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('RETARDS (CUMUL)', pCols[6] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
+      drawText('STATUT', pCols[7] + 3, cursorY + 13, 7.2, [1, 1, 1], true);
       cursorY += 20;
     };
     ensureSpace(44);
@@ -2059,36 +2098,69 @@ export function generateTeamSummaryPdfBytes(options: ExportTeamSummaryPdfOptions
       }
       drawRect(MARGIN_X, cursorY, CONTENT_W, 18, idx % 2 === 0 ? [1, 1, 1] : [0.97, 0.98, 1.0]);
       drawLine(MARGIN_X, cursorY + 18, MARGIN_X + CONTENT_W, cursorY + 18, [0.9, 0.92, 0.96], 0.4);
-      drawText(p.displayName.slice(0, 24), pCols[0] + 6, cursorY + 12, 8, [0.1, 0.15, 0.24], true);
-      drawText(String(p.sessionCount), pCols[1] + 4, cursorY + 12, 8, [0.3, 0.36, 0.46], false);
-      drawText(formatTotalHours(p.totalMinutes), pCols[2] + 4, cursorY + 12, 8, [0.15, 0.2, 0.3], false);
+      drawText(p.displayName.slice(0, 20), pCols[0] + 5, cursorY + 12, 7.8, [0.1, 0.15, 0.24], true);
+      drawText(String(p.sessionCount), pCols[1] + 3, cursorY + 12, 7.8, [0.3, 0.36, 0.46], false);
+      drawText(formatTotalHours(p.totalMinutes), pCols[2] + 3, cursorY + 12, 7.6, [0.15, 0.2, 0.3], false);
       drawText(
         `${formatHoursShort(p.weeklyAvgHours)}/s`,
-        pCols[3] + 4,
+        pCols[3] + 3,
         cursorY + 12,
-        8,
+        7.8,
         p.meetsThreshold ? [0.05, 0.52, 0.35] : [0.15, 0.2, 0.3],
         true
       );
       drawText(
         `${formatHoursShort(p.clubMinutes / 60)} / ${formatHoursShort(p.persoMinutes / 60)}`,
-        pCols[4] + 4,
+        pCols[4] + 3,
         cursorY + 12,
-        7.5,
+        7.3,
         [0.35, 0.42, 0.52],
         false
       );
-      drawText(`${p.regularityPct}%`, pCols[5] + 4, cursorY + 12, 8, [0.3, 0.36, 0.46], false);
+      drawText(`${p.regularityPct}%`, pCols[5] + 3, cursorY + 12, 7.6, [0.3, 0.36, 0.46], false);
       drawText(
-        !p.isRepresentative ? 'Insuff.' : p.meetsThreshold ? 'Objectif' : 'OK',
-        pCols[6] + 4,
+        p.lateCount > 0 ? `${p.lateCount} (${formatHoursShort(p.totalLateMinutes / 60)})` : '—',
+        pCols[6] + 3,
         cursorY + 12,
         7.5,
+        p.lateCount > 0 ? [0.76, 0.35, 0.05] : [0.55, 0.6, 0.68],
+        p.lateCount > 0
+      );
+      drawText(
+        !p.isRepresentative ? 'Insuff.' : p.meetsThreshold ? 'Objectif' : 'OK',
+        pCols[7] + 3,
+        cursorY + 12,
+        7.3,
         !p.isRepresentative ? [0.75, 0.42, 0.1] : p.meetsThreshold ? [0.05, 0.55, 0.36] : [0.23, 0.51, 0.96],
         true
       );
       cursorY += 18;
     });
+
+    // Ligne Total Équipe (inclut total retards & cumul durée)
+    if (cursorY + 20 > BOTTOM_LIMIT) {
+      startNewPage(false);
+      drawPlayerHeader();
+    }
+    drawRect(MARGIN_X, cursorY, CONTENT_W, 20, [0.92, 0.95, 0.99]);
+    drawLine(MARGIN_X, cursorY, MARGIN_X + CONTENT_W, cursorY, [0.72, 0.78, 0.88], 0.7);
+    drawText('TOTAL ÉQUIPE', pCols[0] + 5, cursorY + 13, 7.8, [0.09, 0.14, 0.24], true);
+    drawText(String(stats.totalTeamSessions), pCols[1] + 3, cursorY + 13, 7.8, [0.09, 0.14, 0.24], true);
+    drawText(formatTotalHours(stats.totalTeamMinutes), pCols[2] + 3, cursorY + 13, 7.6, [0.09, 0.14, 0.24], true);
+    drawText(`${formatHoursShort(stats.meanWeeklyHours)}/s`, pCols[3] + 3, cursorY + 13, 7.6, [0.16, 0.38, 0.85], true);
+    drawText(`${stats.clubPct}% / ${stats.persoPct}%`, pCols[4] + 3, cursorY + 13, 7.3, [0.25, 0.32, 0.42], true);
+    drawText(`${stats.avgRegularityPct}%`, pCols[5] + 3, cursorY + 13, 7.6, [0.25, 0.32, 0.42], true);
+    drawText(
+      stats.totalTeamLateCount > 0
+        ? `${stats.totalTeamLateCount} (${formatHoursShort(stats.totalTeamLateMinutes / 60)})`
+        : '0',
+      pCols[6] + 3,
+      cursorY + 13,
+      7.6,
+      stats.totalTeamLateCount > 0 ? [0.76, 0.3, 0.04] : [0.05, 0.55, 0.36],
+      true
+    );
+    cursorY += 20;
   }
 
   // 8) Bloc Méthodologie & formules explicatives en fin de PDF

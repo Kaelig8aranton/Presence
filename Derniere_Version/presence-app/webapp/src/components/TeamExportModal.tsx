@@ -192,6 +192,7 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
           activity: cleanAct,
           duration: deductAbsences ? deductedDur : rawDur,
           rawDuration: rawDur,
+          lateMinutes: lateMins,
           intensity: meta?.intensity !== undefined ? meta.intensity : 7,
           comment: meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment,
           scope: ev.scope === 'team' ? 'team' : 'club'

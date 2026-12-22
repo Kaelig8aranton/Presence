@@ -740,6 +740,7 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
                         activity: (ev.type || '').replace(/^\u200B/, '').trim() || 'Séance',
                         duration,
                         rawDuration: isNotPlaying ? 0 : base,
+                        lateMinutes: lateMins,
                         intensity: meta?.intensity !== undefined ? meta.intensity : 7,
                         comment: meta?.comment !== undefined && meta.comment !== '' ? meta.comment : evComment,
                         scope: (ev.scope === 'team' ? 'team' : 'club') as 'club' | 'team'

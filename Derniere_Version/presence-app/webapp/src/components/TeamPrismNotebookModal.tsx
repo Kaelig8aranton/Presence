@@ -3382,6 +3382,7 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             activity: s.activity,
             duration: s.duration,
             rawDuration: s.rawDuration,
+            lateMinutes: s.lateMins || 0,
             intensity: s.intensity,
             comment: s.comment,
             scope: s.scope
@@ -3395,6 +3396,8 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
               formattedDate: formatNotebookDate(s.date),
               activity: s.activity,
               duration: s.duration,
+              rawDuration: s.rawDuration,
+              lateMinutes: s.lateMins || 0,
               intensity: s.intensity,
               comment: s.comment,
               scope: s.scope
