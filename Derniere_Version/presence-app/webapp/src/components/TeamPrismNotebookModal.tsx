@@ -1377,13 +1377,28 @@ export const TeamPrismNotebookModal: React.FC<TeamPrismNotebookModalProps> = ({ 
     }
   };
 
+  // Droits d'export PDF individuel :
+  // - Admin : tous les joueurs
+  // - Coach de cette équipe : tous les membres de cette équipe
+  // - Joueur : uniquement son propre PDF
+  const canExportMemberPdf = useCallback(
+    (memberId: string): boolean => {
+      if (!user) return false;
+      if (user.role === 'admin') return true;
+      if (user.playerId && (team.coaches || []).includes(user.playerId)) return true;
+      return Boolean(user.playerId && user.playerId === memberId);
+    },
+    [user, team.coaches]
+  );
+
   // Ouverture de la modale de choix de période pour l'extraction PDF d'un joueur
   const handleExportPlayerPdf = useCallback(
     (member: { id: string; firstName: string; lastName: string }) => {
+      if (!canExportMemberPdf(member.id)) return;
       endLongPressDrag();
       setPdfExportMember(member);
     },
-    [endLongPressDrag]
+    [endLongPressDrag, canExportMemberPdf]
   );
 
   // --- FONCTIONS D'IMPORT IA / BULK ---
@@ -2057,32 +2072,34 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
             <span style={{ fontSize: '0.72rem', color: pt.textSecondary, fontWeight: 600 }}>
               {playerSessions.length}
             </span>
-            <button
-              type="button"
-              onMouseDown={e => e.stopPropagation()}
-              onTouchStart={e => e.stopPropagation()}
-              onClick={e => {
-                e.stopPropagation();
-                handleExportPlayerPdf(member);
-              }}
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '8px',
-                background: 'rgba(16, 185, 129, 0.16)',
-                color: pt.accentGreen,
-                border: '1px solid rgba(16, 185, 129, 0.35)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                padding: 0,
-                margin: 0
-              }}
-              title={t('prism.exportPdfFor', { name: member.firstName })}
-            >
-              <FileDown size={15} />
-            </button>
+            {canExportMemberPdf(member.id) && (
+              <button
+                type="button"
+                onMouseDown={e => e.stopPropagation()}
+                onTouchStart={e => e.stopPropagation()}
+                onClick={e => {
+                  e.stopPropagation();
+                  handleExportPlayerPdf(member);
+                }}
+                style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  color: pt.accentGreen,
+                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  padding: 0,
+                  margin: 0
+                }}
+                title={t('prism.exportPdfFor', { name: member.firstName })}
+              >
+                <FileDown size={15} />
+              </button>
+            )}
             {canEdit && (
               <button
                 type="button"
@@ -2481,32 +2498,34 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme :
                         <span style={{ fontSize: '0.66rem', color: '#94a3b8', fontWeight: 600 }}>
                           {totalCount}
                         </span>
-                        <button
-                          type="button"
-                          onMouseDown={e => e.stopPropagation()}
-                          onTouchStart={e => e.stopPropagation()}
-                          onClick={e => {
-                            e.stopPropagation();
-                            handleExportPlayerPdf(member);
-                          }}
-                          style={{
-                            width: '20px',
-                            height: '20px',
-                            borderRadius: '5px',
-                            background: 'rgba(16, 185, 129, 0.16)',
-                            color: '#34d399',
-                            border: '1px solid rgba(16, 185, 129, 0.35)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                            padding: 0,
-                            margin: 0
-                          }}
-                          title={`Extraire le PDF des séances de ${member.firstName}`}
-                        >
-                          <FileDown size={11} />
-                        </button>
+                        {canExportMemberPdf(member.id) && (
+                          <button
+                            type="button"
+                            onMouseDown={e => e.stopPropagation()}
+                            onTouchStart={e => e.stopPropagation()}
+                            onClick={e => {
+                              e.stopPropagation();
+                              handleExportPlayerPdf(member);
+                            }}
+                            style={{
+                              width: '20px',
+                              height: '20px',
+                              borderRadius: '5px',
+                              background: 'rgba(16, 185, 129, 0.16)',
+                              color: '#34d399',
+                              border: '1px solid rgba(16, 185, 129, 0.35)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              padding: 0,
+                              margin: 0
+                            }}
+                            title={`Extraire le PDF des séances de ${member.firstName}`}
+                          >
+                            <FileDown size={11} />
+                          </button>
+                        )}
                         {canEdit && (
                           <button
                             type="button"

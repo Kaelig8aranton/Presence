@@ -699,30 +699,46 @@ export const Teams: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = tru
             >
               <DashedCircleIcon size={20} />
             </button>
-            <button
-              type="button"
-              onClick={() => setExportTeamId(activeTeam.id_equipe)}
-              title={`Exporter les carnets (ZIP individuel ou Bilan PDF d'équipe) de ${activeTeam.name}`}
-              style={{
-                height: '36px',
-                padding: '0 12px',
-                borderRadius: '10px',
-                background: 'rgba(16, 185, 129, 0.14)',
-                border: '1px solid rgba(16, 185, 129, 0.4)',
-                color: '#10b981',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                fontSize: '0.82rem',
-                fontWeight: 700,
-                margin: 0
-              }}
-            >
-              <FileDown size={16} />
-              <span>Export PDF / ZIP</span>
-            </button>
+            {(() => {
+              if (!user) return null;
+              const isAdminOrCoach =
+                user.role === 'admin' ||
+                Boolean(user.playerId && (activeTeam.coaches || []).includes(user.playerId));
+              const isMemberOfTeam =
+                isAdminOrCoach ||
+                Boolean(user.playerId && (activeTeam.players || []).includes(user.playerId));
+              if (!isMemberOfTeam) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setExportTeamId(activeTeam.id_equipe)}
+                  title={
+                    isAdminOrCoach
+                      ? `Exporter les carnets (ZIP individuel ou Bilan PDF d'équipe) de ${activeTeam.name}`
+                      : `Télécharger le bilan PDF anonymisé de ${activeTeam.name}`
+                  }
+                  style={{
+                    height: '36px',
+                    padding: '0 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                    color: '#10b981',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    cursor: 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    margin: 0
+                  }}
+                >
+                  <FileDown size={16} />
+                  <span>{isAdminOrCoach ? 'Export PDF / ZIP' : 'Bilan PDF'}</span>
+                </button>
+              );
+            })()}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', marginBottom: '16px', alignItems: 'start' }}>

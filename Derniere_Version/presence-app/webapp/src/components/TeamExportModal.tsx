@@ -78,11 +78,21 @@ function computePlayerEventMinutes(ev: EventData, playerId: string): number {
 
 export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose }) => {
   const { data } = useData();
-  const { token } = useAuth();
+  const { user, token } = useAuth();
   const effectiveTheme = useEffectiveTheme();
   const isLight = effectiveTheme === 'light';
   const isOled = effectiveTheme === 'oled';
   const todayIso = useMemo(() => getTodayIso(), []);
+
+  // Droits d'export :
+  // - Admin : accès complet toutes équipes
+  // - Coach de cette équipe : accès complet sur cette équipe
+  // - Joueur : bilan PDF global anonymisé uniquement (pas de ZIP individuel, pas de mode nominatif)
+  const canFullExport = Boolean(
+    user &&
+      (user.role === 'admin' ||
+        (user.playerId && (team.coaches || []).includes(user.playerId)))
+  );
 
   const [entries, setEntries] = useState<NotebookApiEntry[]>([]);
   const [loadingEntries, setLoadingEntries] = useState(true);
@@ -250,17 +260,20 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
       ? undefined
       : Math.max(0, Math.min(playersWithSessions.length, parseInt(manualNonRepInput, 10) || 0));
 
+  const effectiveExportMode: 'summary' | 'zip' = canFullExport ? exportMode : 'summary';
+  const effectiveAnonymized: boolean = canFullExport ? anonymized : true;
+
   const previewStats = useMemo(() => {
     return computeTeamSummaryAnalytics({
       teamName: team.name,
       players: playersWithSessions,
       startDate,
       endDate,
-      anonymized,
+      anonymized: effectiveAnonymized,
       weeklyThresholdHours,
       manualNonRepresentativeCount
     });
-  }, [team.name, playersWithSessions, startDate, endDate, anonymized, weeklyThresholdHours, manualNonRepresentativeCount]);
+  }, [team.name, playersWithSessions, startDate, endDate, effectiveAnonymized, weeklyThresholdHours, manualNonRepresentativeCount]);
 
   const handleExport = (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,13 +281,13 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
     setGenerating(true);
 
     try {
-      if (exportMode === 'summary') {
+      if (effectiveExportMode === 'summary') {
         downloadTeamSummaryPdf({
           teamName: team.name,
           players: playersWithSessions,
           startDate,
           endDate,
-          anonymized,
+          anonymized: effectiveAnonymized,
           weeklyThresholdHours,
           manualNonRepresentativeCount
         });
@@ -378,54 +391,66 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
         </div>
 
         <form onSubmit={handleExport} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* Choix du format : PDF Récap Équipe vs ZIP PDFs individuels */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-            <button
-              type="button"
-              onClick={() => setExportMode('summary')}
-              style={{
-                padding: '12px',
-                borderRadius: '12px',
-                textAlign: 'left',
-                cursor: 'pointer',
-                margin: 0,
-                background: exportMode === 'summary' ? 'rgba(16, 185, 129, 0.14)' : cardBg,
-                border: `1.5px solid ${exportMode === 'summary' ? '#10b981' : borderCol}`,
-                color: textPrimary
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                <BarChart3 size={16} style={{ color: '#10b981' }} />
-                Bilan Équipe (1 PDF)
-              </div>
-              <div style={{ fontSize: '0.74rem', color: textSecondary, lineHeight: 1.35 }}>
-                Synthèse chiffrée, graphes de distribution & régularité, option anonyme.
-              </div>
-            </button>
+          {/* Choix du format : PDF Récap Équipe vs ZIP PDFs individuels (réservé admin & coachs de l'équipe) */}
+          {canFullExport ? (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => setExportMode('summary')}
+                style={{
+                  padding: '12px',
+                  borderRadius: '12px',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  margin: 0,
+                  background: effectiveExportMode === 'summary' ? 'rgba(16, 185, 129, 0.14)' : cardBg,
+                  border: `1.5px solid ${effectiveExportMode === 'summary' ? '#10b981' : borderCol}`,
+                  color: textPrimary
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
+                  <BarChart3 size={16} style={{ color: '#10b981' }} />
+                  Bilan Équipe (1 PDF)
+                </div>
+                <div style={{ fontSize: '0.74rem', color: textSecondary, lineHeight: 1.35 }}>
+                  Synthèse chiffrée, graphes de distribution & régularité, option anonyme.
+                </div>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setExportMode('zip')}
-              style={{
-                padding: '12px',
-                borderRadius: '12px',
-                textAlign: 'left',
-                cursor: 'pointer',
-                margin: 0,
-                background: exportMode === 'zip' ? 'rgba(59, 130, 246, 0.14)' : cardBg,
-                border: `1.5px solid ${exportMode === 'zip' ? '#3b82f6' : borderCol}`,
-                color: textPrimary
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                <FolderArchive size={16} style={{ color: '#3b82f6' }} />
-                PDFs individuels (.zip)
+              <button
+                type="button"
+                onClick={() => setExportMode('zip')}
+                style={{
+                  padding: '12px',
+                  borderRadius: '12px',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  margin: 0,
+                  background: effectiveExportMode === 'zip' ? 'rgba(59, 130, 246, 0.14)' : cardBg,
+                  border: `1.5px solid ${effectiveExportMode === 'zip' ? '#3b82f6' : borderCol}`,
+                  color: textPrimary
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
+                  <FolderArchive size={16} style={{ color: '#3b82f6' }} />
+                  PDFs individuels (.zip)
+                </div>
+                <div style={{ fontSize: '0.74rem', color: textSecondary, lineHeight: 1.35 }}>
+                  Télécharge les {playersWithSessions.length} carnets individuels en 1 seule archive ZIP.
+                </div>
+              </button>
+            </div>
+          ) : (
+            <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.8rem', color: textPrimary }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, marginBottom: '2px' }}>
+                <BarChart3 size={15} style={{ color: '#10b981' }} />
+                Bilan global d'équipe (version anonymisée)
               </div>
-              <div style={{ fontSize: '0.74rem', color: textSecondary, lineHeight: 1.35 }}>
-                Télécharge les {playersWithSessions.length} carnets individuels en 1 seule archive ZIP.
+              <div style={{ fontSize: '0.74rem', color: textSecondary }}>
+                Aucun nom n'apparaît dans ce PDF. Pour ton carnet individuel, utilise l'export depuis ta fiche joueur ou le Prisme.
               </div>
-            </button>
-          </div>
+            </div>
+          )}
 
           {/* Plage de dates */}
           <div>
@@ -517,22 +542,27 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
           </div>
 
           {/* Options spécifiques au mode Bilan Équipe */}
-          {exportMode === 'summary' && (
+          {effectiveExportMode === 'summary' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px', borderRadius: '12px', background: cardBg, border: `1px solid ${borderCol}` }}>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer', margin: 0 }}>
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: canFullExport ? 'pointer' : 'not-allowed', margin: 0, opacity: canFullExport ? 1 : 0.85 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <ShieldCheck size={17} style={{ color: anonymized ? '#10b981' : textSecondary }} />
+                  <ShieldCheck size={17} style={{ color: effectiveAnonymized ? '#10b981' : textSecondary }} />
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>Anonymiser le PDF (aucun nom)</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                      Anonymiser le PDF (aucun nom){!canFullExport ? ' — Verrouillé' : ''}
+                    </div>
                     <div style={{ fontSize: '0.73rem', color: textSecondary }}>
-                      Graphes anonymes + statistiques agrégées par tranche de volume.
+                      {canFullExport
+                        ? 'Graphes anonymes + statistiques agrégées par tranche de volume.'
+                        : 'Obligatoire pour un compte joueur (seuls les admins et coachs de cette équipe peuvent exporter en nominatif).'}
                     </div>
                   </div>
                 </div>
                 <input
                   type="checkbox"
-                  checked={anonymized}
-                  onChange={e => setAnonymized(e.target.checked)}
+                  checked={effectiveAnonymized}
+                  disabled={!canFullExport}
+                  onChange={e => canFullExport && setAnonymized(e.target.checked)}
                   style={{ width: '18px', height: '18px', margin: 0, accentColor: '#10b981' }}
                 />
               </label>
@@ -633,7 +663,7 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
               <Users size={14} />
               Aperçu ({loadingEntries ? 'chargement des séances perso…' : `${previewStats.totalPlayers} joueur${previewStats.totalPlayers > 1 ? 's' : ''} • ${previewStats.totalTeamSessions} séances • ${formatTotalHours(previewStats.totalTeamMinutes)}`})
             </div>
-            {exportMode === 'summary' ? (
+            {effectiveExportMode === 'summary' ? (
               <div style={{ color: textPrimary }}>
                 <div>
                   • <strong>{previewStats.aboveThresholdCount} joueur{previewStats.aboveThresholdCount > 1 ? 's' : ''} sur {previewStats.totalPlayers}</strong> {previewStats.aboveThresholdCount > 1 ? 'ont dépassé' : 'a dépassé'} les {previewStats.weeklyThresholdHours}h/sem en moyenne.
@@ -680,7 +710,7 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
                 gap: '8px',
                 padding: '9px 16px',
                 borderRadius: '10px',
-                background: exportMode === 'summary' ? '#10b981' : '#3b82f6',
+                background: effectiveExportMode === 'summary' ? '#10b981' : '#3b82f6',
                 color: '#ffffff',
                 border: 'none',
                 cursor: loadingEntries || generating ? 'wait' : 'pointer',
@@ -690,11 +720,11 @@ export const TeamExportModal: React.FC<TeamExportModalProps> = ({ team, onClose 
                 opacity: loadingEntries || generating || playersWithSessions.length === 0 ? 0.65 : 1
               }}
             >
-              {exportMode === 'summary' ? <BarChart3 size={16} /> : <FolderArchive size={16} />}
+              {effectiveExportMode === 'summary' ? <BarChart3 size={16} /> : <FolderArchive size={16} />}
               {generating
                 ? 'Génération…'
-                : exportMode === 'summary'
-                  ? `Télécharger le bilan PDF${anonymized ? ' (anonyme)' : ''}`
+                : effectiveExportMode === 'summary'
+                  ? `Télécharger le bilan PDF${effectiveAnonymized ? ' (anonyme)' : ''}`
                   : `Télécharger les ${playersWithSessions.length} PDF (.zip)`}
             </button>
           </div>

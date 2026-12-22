@@ -677,6 +677,21 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
               <ArrowLeft size={16} /> Retour
             </button>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {(() => {
+                if (!user) return null;
+                const canExportThisPlayerPdf =
+                  user.role === 'admin' ||
+                  user.playerId === activePlayer.id ||
+                  Boolean(
+                    user.playerId &&
+                      data.teams.some(
+                        t =>
+                          (t.coaches || []).includes(user.playerId!) &&
+                          ((t.players || []).includes(activePlayer.id) || (t.coaches || []).includes(activePlayer.id))
+                      )
+                  );
+                if (!canExportThisPlayerPdf) return null;
+                return (
               <button
                 type="button"
                 onClick={async () => {
@@ -756,6 +771,8 @@ export const Players: React.FC<{ isActiveView?: boolean }> = ({ isActiveView = t
               >
                 <FileDown size={16} /> Extraire Carnet PDF
               </button>
+                );
+              })()}
               {user && (
                 <button 
                   onClick={() => handleOpenEdit(activePlayer)} 
