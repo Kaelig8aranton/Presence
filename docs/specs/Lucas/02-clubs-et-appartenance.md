@@ -118,4 +118,4 @@ Dans `teams` : `UNIQUE (club_id, name)` au lieu d'un nom unique dans toute la ba
 - L'adhésion est liée à la fiche joueur. Que fait-on d'un compte admin sans fiche joueur ?
 
 ## Issues liées
-- « Une équipe ne peut pas reprendre le nom d'une équipe supprimée » : même cause, le nom est unique dans toute la base.
+- [#13](https://github.com/Kaelig8aranton/Presence/issues/13) : une équipe ne peut pas reprendre le nom d'une équipe supprimée. Même cause : le nom est unique dans toute la base.

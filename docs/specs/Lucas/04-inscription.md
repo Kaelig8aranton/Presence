@@ -1,7 +1,7 @@
 # Spec : Demander un compte ou un club
 
 Ticket : à créer si l'idée est retenue
-Voir aussi : #4 (mot de passe oublié)
+Voir aussi : [#4](https://github.com/Kaelig8aranton/Presence/issues/4) (mot de passe oublié)
 Dépend de : [rôles et droits](03-roles-et-droits.md)
 
 ## Problème
@@ -22,7 +22,7 @@ Un nouveau joueur ne peut pas s'inscrire seul : un admin doit tout saisir. Avec 
 ## Hors périmètre
 - L'inscription automatique sans accord d'un admin. Aucun club n'est public.
 - Le paiement de la cotisation et le certificat médical.
-- La récupération du mot de passe, traitée dans #4.
+- La récupération du mot de passe, traitée dans [#4](https://github.com/Kaelig8aranton/Presence/issues/4).
 
 ## Droits
 - Tout le monde peut envoyer une demande, avec une limite d'envois.
@@ -90,4 +90,8 @@ CREATE UNIQUE INDEX one_pending_join
 ## Questions ouvertes
 - Table à part ou compte inactif ? La table à part est une proposition, pas encore validée par Lucas.
 - Comment prévenir la personne acceptée si elle a perdu son lien ? Proposition : l'admin lui envoie un lien de connexion, comme aujourd'hui.
+- La récupération du mot de passe ([#4](https://github.com/Kaelig8aranton/Presence/issues/4)) demande une adresse e-mail ou un numéro de téléphone, que ce formulaire ne demande pas. Proposition : la personne ajoute son e-mail plus tard dans ses Réglages, si elle le souhaite.
 - Faut-il l'accord d'un parent pour un mineur ? Voir la [fiche 5](05-donnees-personnelles.md).
+
+## Issues liées
+- [#4](https://github.com/Kaelig8aranton/Presence/issues/4) : mot de passe oublié.

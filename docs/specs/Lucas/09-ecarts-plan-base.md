@@ -76,6 +76,7 @@ Une décision par ticket, en commençant par les points 1 à 3.
 - Dans quel ordre passent la migration et les corrections des bugs actuels ?
 
 ## Issues liées
-- « Annuler une suppression depuis l'historique perd les présences et les équipes ».
-- « Une équipe ne peut pas reprendre le nom d'une équipe supprimée ».
-- « L'import JSON échoue dès que le fichier contient une séance ».
+- [#8](https://github.com/Kaelig8aranton/Presence/issues/8) : annuler une suppression depuis l'historique perd les présences et les équipes.
+- [#9](https://github.com/Kaelig8aranton/Presence/issues/9) : l'import JSON échoue dès que le fichier contient une séance.
+- [#10](https://github.com/Kaelig8aranton/Presence/issues/10) : la sauvegarde automatique ne contient pas les dernières modifications. Proposition : la corriger avant la migration, pour pouvoir revenir en arrière.
+- [#13](https://github.com/Kaelig8aranton/Presence/issues/13) : une équipe ne peut pas reprendre le nom d'une équipe supprimée.

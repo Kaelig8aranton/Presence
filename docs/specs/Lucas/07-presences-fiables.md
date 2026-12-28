@@ -1,9 +1,9 @@
 # Spec : Des présences fiables
 
-Ticket : #3
+Ticket : [#3](https://github.com/Kaelig8aranton/Presence/issues/3)
 
 ## Problème
-Des joueurs se mettent présents, puis découvrent que leur réponse n'a pas été comptée. Quand la connexion est faible, le bouton affiche « Présent », se décoche, puis se recoche parfois (#3).
+Des joueurs se mettent présents, puis découvrent que leur réponse n'a pas été comptée. Quand la connexion est faible, le bouton affiche « Présent », se décoche, puis se recoche parfois ([#3](https://github.com/Kaelig8aranton/Presence/issues/3)).
 
 Les essais sur une copie locale de l'application, avec des données inventées (version `05af720`), reproduisent le problème :
 
@@ -17,11 +17,11 @@ Les essais sur une copie locale de l'application, avec des données inventées (
 Trois causes sont visibles dans le code :
 1. L'écran affiche « Présent » avant la réponse du serveur, et une erreur n'est écrite que dans la console du navigateur ([`DataContext.tsx`, lignes 649 à 653](https://github.com/Kaelig8aranton/Presence/blob/05af720/Derniere_Version/presence-app/webapp/src/context/DataContext.tsx#L649-L653)).
 2. Un rechargement des données pendant l'envoi remplace la réponse affichée par l'ancienne ([`DataContext.tsx`, lignes 471 à 537](https://github.com/Kaelig8aranton/Presence/blob/05af720/Derniere_Version/presence-app/webapp/src/context/DataContext.tsx#L471-L537)).
-3. Côté serveur, une réponse confirmée peut être effacée si deux séances sont enregistrées au même moment. L'issue liée est en bas de cette fiche.
+3. Côté serveur, une réponse confirmée peut être effacée si deux séances sont enregistrées au même moment. Voir [#6](https://github.com/Kaelig8aranton/Presence/issues/6).
 
 Une quatrième piste, sans preuve : pendant le tutoriel, la réponse donnée est annulée au bout de 0,8 seconde. C'est voulu et écrit dans la bulle, mais un nouveau joueur peut croire qu'il a répondu.
 
-On ne sait pas laquelle de ces causes a touché chaque joueur cité dans #3.
+On ne sait pas laquelle de ces causes a touché chaque joueur cité dans [#3](https://github.com/Kaelig8aranton/Presence/issues/3).
 
 ## Critères d'acceptation
 - Étant donné une connexion normale, quand je réponds, alors le bouton indique « enregistré » seulement après l'accord du serveur.
@@ -78,6 +78,6 @@ Le même défaut touche les autres enregistrements (séances, équipes, joueurs)
 - Jusqu'à quand une réponse non envoyée peut-elle partir ? Proposition : jusqu'au début de la séance.
 
 ## Issues liées
-- #3 : présence non comptabilisée.
-- « Une présence confirmée peut disparaître quand deux séances sont enregistrées en même temps » : la cause côté serveur.
-- « Les ajouts et suppressions n'apparaissent pas en direct sur les autres écrans ».
+- [#3](https://github.com/Kaelig8aranton/Presence/issues/3) : présence non comptabilisée.
+- [#6](https://github.com/Kaelig8aranton/Presence/issues/6) : une présence confirmée peut disparaître quand deux séances sont enregistrées en même temps. La cause côté serveur.
+- [#12](https://github.com/Kaelig8aranton/Presence/issues/12) : les ajouts et suppressions n'apparaissent pas en direct sur les autres écrans.
