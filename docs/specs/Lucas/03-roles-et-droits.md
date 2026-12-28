@@ -12,6 +12,7 @@ Le plan de la base prévoit une table des rôles par club « plus tard ». La pr
 - Étant donné un coach du club A, simple joueur au club B, quand il ouvre B, alors il n'a aucun droit de coach dans B.
 - Étant donné un joueur, quand il répond à une séance, alors il répond seulement pour lui-même.
 - Étant donné un coach ou un admin, quand un joueur a oublié de répondre, alors il peut répondre à sa place, et l'application garde qui l'a fait.
+- Étant donné un joueur ou un coach, quand il essaie de nommer un coach, alors le serveur refuse. Seul un admin du club peut le faire.
 - Étant donné un club avec un seul gérant, quand on essaie de le retirer, alors l'application refuse et demande d'en nommer un autre.
 - Étant donné une personne retirée d'un club, quand elle recharge l'application, alors elle n'y a plus accès, sans attendre une reconnexion.
 
@@ -32,6 +33,7 @@ Chaque droit s'arrête au club où la personne a le rôle.
 | Voir les coordonnées | soi et ses équipes | tout le club | tout le club | tout le club |
 | Voir les notes /20 | non | non | non | non |
 | Accepter une demande d'entrée | non | non | oui | oui |
+| Nommer ou retirer un coach | non | non | oui | oui |
 | Nommer ou retirer un admin | non | non | non | oui |
 | Nommer un autre gérant | non | non | non | oui |
 | Traiter une demande sur les données personnelles | non | non | non | oui |
@@ -71,5 +73,4 @@ CREATE TABLE club_role_changes (
 4. Historique des changements de rôle.
 
 ## Questions ouvertes
-- **Qui nomme les coachs ?** Pas encore décidé. Proposition : les admins du club seulement.
 - Un coach gère-t-il toutes les équipes du club ou seulement les siennes ? Proposition : toutes, plus simple pour un petit club.

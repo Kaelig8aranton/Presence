@@ -29,7 +29,7 @@ Le champ `level` mélange aussi deux choses : l'âge (« Junior », « Cadet »)
 Oui. L'année de naissance suffit pour calculer la catégorie : le jour et le mois ne sont pas nécessaires. C'est aussi ce que prévoit `docs/database/player.md`.
 
 ## Solution proposée
-**Catégories.** L'âge sportif est l'année de fin de la saison moins l'année de naissance. Exemple pour 2025/2026 : né en 2007, 2026 - 2007 = 19, donc adulte. Valeurs retenues :
+**Catégories.** Choix de Lucas : la catégorie est calculée avec l'année de naissance, puis un coach ou un admin peut la corriger, par exemple pour un surclassement. L'âge sportif est l'année de fin de la saison moins l'année de naissance. Exemple pour 2025/2026 : né en 2007, 2026 - 2007 = 19, donc adulte. Valeurs retenues :
 
 | Catégorie | Âge |
 |---|---|
@@ -113,7 +113,6 @@ Dans `teams` : `UNIQUE (club_id, name)` au lieu d'un nom unique dans toute la ba
 4. Nettoyage de `level`.
 
 ## Questions ouvertes
-- Catégorie calculée puis corrigeable : c'est une proposition, pas encore validée par Lucas.
 - `level` sert aussi à placer un joueur sans équipe dans les équipes d'entraînement. Il faut garder ce comportement pendant le nettoyage.
 - L'adhésion est liée à la fiche joueur. Que fait-on d'un compte admin sans fiche joueur ?
 

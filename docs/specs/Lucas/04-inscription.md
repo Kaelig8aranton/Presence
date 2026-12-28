@@ -31,6 +31,7 @@ Un nouveau joueur ne peut pas s'inscrire seul : un admin doit tout saisir. Avec 
 
 ## Données (mineurs ?)
 Oui. Le formulaire demande le strict minimum : prénom, nom, catégorie, club de licence, clubs d'entraînement. Pas de téléphone, ni d'e-mail, ni de date de naissance.
+- L'e-mail, utile pour récupérer un mot de passe oublié ([#4](https://github.com/Kaelig8aranton/Presence/issues/4)), s'ajoute plus tard dans les Réglages, si la personne le souhaite.
 - Une phrase dit qui lira la demande et combien de temps elle est gardée.
 - Demande refusée : effacée après 30 jours. Sans réponse : effacée après 60 jours.
 - La notification envoyée aux admins ne contient pas le nom, car elle s'affiche sur un écran verrouillé.
@@ -38,7 +39,7 @@ Oui. Le formulaire demande le strict minimum : prénom, nom, catégorie, club de
 ## Solution proposée
 La maquette des écrans est prête : connexion, demande de compte, attente, « Mes clubs », accueil du club, rejoindre un autre club. Lucas peut la montrer à l'équipe.
 
-La demande est rangée dans une table à part. Aucun compte n'existe avant l'accord.
+Choix de Lucas : la demande est rangée dans une table à part. Le compte est créé seulement après l'accord d'un admin.
 
 ```sql
 CREATE TABLE account_requests (
@@ -88,9 +89,7 @@ CREATE UNIQUE INDEX one_pending_join
 4. Effacement automatique des vieilles demandes.
 
 ## Questions ouvertes
-- Table à part ou compte inactif ? La table à part est une proposition, pas encore validée par Lucas.
 - Comment prévenir la personne acceptée si elle a perdu son lien ? Proposition : l'admin lui envoie un lien de connexion, comme aujourd'hui.
-- La récupération du mot de passe ([#4](https://github.com/Kaelig8aranton/Presence/issues/4)) demande une adresse e-mail ou un numéro de téléphone, que ce formulaire ne demande pas. Proposition : la personne ajoute son e-mail plus tard dans ses Réglages, si elle le souhaite.
 - Faut-il l'accord d'un parent pour un mineur ? Voir la [fiche 5](05-donnees-personnelles.md).
 
 ## Issues liées

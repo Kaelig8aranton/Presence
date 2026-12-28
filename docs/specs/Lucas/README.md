@@ -10,11 +10,11 @@ Une fiche par idée, sur le modèle [`_modele.md`](../_modele.md). Ce sont des p
 | Fiche | L'idée en une phrase | Avancement de l'idée |
 |---|---|---|
 | [1. Multi-clubs : vue d'ensemble](01-multi-clubs.md) | Une seule application pour plusieurs clubs, où chaque club ne voit que ses données | Principe décidé par Lucas |
-| [2. Clubs et appartenance](02-clubs-et-appartenance.md) | Une licence dans un club, des entraînements dans plusieurs | Règles décidées, tables à discuter |
-| [3. Rôles et droits](03-roles-et-droits.md) | Un rôle par club, et un ou plusieurs gérants | Décidé, sauf la nomination des coachs |
-| [4. Inscription](04-inscription.md) | Demander un compte ou un club, un admin du club valide | Parcours décidé, stockage à discuter |
-| [5. Données personnelles et mineurs](05-donnees-personnelles.md) | Chacun voit seulement ce dont il a besoin | Décidé, un point légal à vérifier |
-| [6. Séances ouvertes aux extérieurs](06-seances-ouvertes.md) | Ouvrir une séance à d'autres clubs, avec un nombre de places | Principe décidé, détails à discuter |
+| [2. Clubs et appartenance](02-clubs-et-appartenance.md) | Une licence dans un club, des entraînements dans plusieurs | Règles décidées par Lucas, tables à discuter |
+| [3. Rôles et droits](03-roles-et-droits.md) | Un rôle par club, et un ou plusieurs gérants | Décidé par Lucas |
+| [4. Inscription](04-inscription.md) | Demander un compte ou un club, un admin du club valide | Parcours et stockage décidés par Lucas |
+| [5. Données personnelles et mineurs](05-donnees-personnelles.md) | Chacun voit seulement ce dont il a besoin | Décidé par Lucas, un point légal à vérifier |
+| [6. Séances ouvertes aux extérieurs](06-seances-ouvertes.md) | Ouvrir une séance à d'autres clubs, avec un nombre de places | Principe décidé par Lucas, détails à discuter |
 | [7. Présences fiables](07-presences-fiables.md) | Ne plus jamais croire qu'on est inscrit alors que non | Proposition |
 | [8. Notes détaillées des joueurs](08-notes-detaillees.md) | Plusieurs notes par joueur, à fusionner avec la carte FIFA | À décider ensemble |
 | [9. Écarts avec le plan de la base](09-ecarts-plan-base.md) | Ce que ces idées changent dans `docs/database` | À décider avant la migration |
